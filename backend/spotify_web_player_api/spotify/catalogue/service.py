@@ -1,7 +1,5 @@
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable
 import re
-from typing import Self
 
 from spotify_web_player_api.infrastructure.spotify_api.client import SpotifyApiClient
 from spotify_web_player_api.infrastructure.spotify_api.schemas import (
@@ -33,6 +31,16 @@ def resolve_resource_uri(reference: str, *, kind: SpotifyResourceKind) -> str:
     return f"spotify:{kind}:{kind_and_identifier['identifier']}"
 
 
+def resolve_playable_uri(reference: str) -> str:
+    stripped_reference = reference.strip()
+    if BARE_IDENTIFIER.fullmatch(stripped_reference) is not None:
+        return f"spotify:{SpotifyResourceKind.TRACK}:{stripped_reference}"
+    kind_and_identifier = KIND_AND_IDENTIFIER.search(stripped_reference)
+    if kind_and_identifier is None or kind_and_identifier["kind"] not in SpotifyResourceKind:
+        raise InvalidSpotifyReferenceError("Not a Spotify track, album, artist or playlist link or URI")
+    return f"spotify:{kind_and_identifier['kind']}:{kind_and_identifier['identifier']}"
+
+
 async def collect_pages[ItemT](
     fetch_page: Callable[[int], Awaitable[Page[ItemT]]], *, maximum_count: int | None
 ) -> list[ItemT]:
@@ -48,12 +56,6 @@ async def collect_pages[ItemT](
 class CatalogueService:
     def __init__(self, *, spotify_api: SpotifyApiClient) -> None:
         self.spotify_api = spotify_api
-
-    @classmethod
-    @asynccontextmanager
-    async def open(cls, *, language: str = "en", timeout_seconds: float = 30.0) -> AsyncGenerator[Self]:
-        async with SpotifyApiClient.open(language=language, timeout_seconds=timeout_seconds) as spotify_api:
-            yield cls(spotify_api=spotify_api)
 
     async def search(self, query: str, *, limit: int = 10) -> SearchResults:
         data = await self.spotify_api.search_desktop(query, offset=0, limit=limit)

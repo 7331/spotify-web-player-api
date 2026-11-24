@@ -20,12 +20,16 @@ Sources for the layout: [fastapi-best-practices](https://github.com/zhanymkanov/
     vulture_whitelist.py         names only reached at runtime
     tools/                       the gate scripts
     spotify_web_player_api/
-      __init__.py                the public API: CatalogueService, the models it returns, the errors it raises
+      __init__.py                the public API: open_spotify_services, the models it returns, the errors it raises
       __main__.py cli.py         `python -m spotify_web_player_api`: the typer entry point
+      lifespan/                  SpotifyServices, the one place that opens the connection and wires the services
       spotify/
         catalogue/               public data: search, tracks, albums, artists, playlists, credits
+        library/                 signed in: the profile, your playlists, liked tracks
+        playlists/               signed in: create, edit and delete playlists
+        player/                  signed in: devices, playback state, remote control
       infrastructure/
-        spotify_api/             the web player's token flow and its persisted GraphQL queries
+        spotify_api/             the web player's token flow, its persisted GraphQL queries, its playlist and player services
   e2e/                           end-to-end flows against live Spotify, run by hand
 ```
 
@@ -34,21 +38,22 @@ Packages under `infrastructure/` and `spotify/` are flat siblings, never nested,
 ## Import direction
 
 ```
-cli  →  spotify/<domain>  →  infrastructure/spotify_api
+cli  →  lifespan  →  spotify/<domain>  →  infrastructure/spotify_api
 ```
 
-import-linter holds it: an entry point may import a domain, a domain may import the connection package, never the other way. Domains under `spotify/` import each other without cycles.
+import-linter holds it: an entry point may import the wiring, the wiring the domains, a domain the connection package, never the other way. Domains under `spotify/` import each other without cycles; `library`, `playlists` and `player` use `catalogue`'s reference resolving and paging. The one edge the contract ignores is a domain's `cli.py` importing `lifespan/command.py`, which opens the services for a command.
 
 A calling app imports from `spotify_web_player_api` only. A name that is missing there is added to `__init__.py`, not imported from a deeper module.
 
 ## State
 
-The library keeps nothing on disk and reads no environment variable. It has no module-level state. An open `CatalogueService` holds, in memory:
+The library keeps nothing on disk and reads no environment variable. It has no module-level state. The open `SpotifyServices` hold, in memory:
 
 - one `httpx.AsyncClient` (HTTP/2, one connection pool);
-- one `WebPlayerSession`: the web player build (its version, the persisted query hashes, the secret its one-time passwords come from) and one anonymous access token with its client token.
+- one `WebPlayerSession`: the web player build (its version, the persisted query hashes, the secret its one-time passwords come from) and one access token with its client token;
+- the session cookie, when the caller gave one. It is sent to the token endpoint only.
 
-Closing the service drops both. Two services share nothing.
+Closing them drops all three. Two opened sets share nothing. A player call opens its own websocket and closes it before it returns.
 
 ## A domain package
 
@@ -64,39 +69,43 @@ spotify_web_player_api/spotify/<domain>/
 A file exists only when something runs, opens or raises through it. There is no catch-all `adapters.py`, `utils.py` or `helpers.py`. A file is named after what it implements: `<kind>.py` or `<feature>_<kind>.py`, which `tools/check_file_kinds.py` holds every domain and infrastructure package to.
 
 - The service holds the use cases and is the domain's public API. A big service splits by use case into `<feature>_service.py` files in the same domain, never into a new layer.
-- The service gets what it needs through its constructor, by keyword. It never reads module globals, so it runs the same in an app, a worker loop and a CLI command. The `open` classmethod builds it for the common case and closes what it opened.
+- The service gets what it needs through its constructor, by keyword. It never reads module globals, so it runs the same in an app, a worker loop and a CLI command. `open_spotify_services` in `lifespan/composition.py` opens the connection once and builds every service on it.
 - A service returns typed models. A tuple or dict return is a missing model.
 - The service owns domain decisions: what counts as a reference to a track, how a list is paged. CLI commands parse input, call one service method and print the result or the error.
 - The service takes a share link, a `spotify:` URI or a bare identifier, and resolves it once, at its edge. Below the service everything is a URI.
 
 ### Starting a new domain
 
-Signed-in features (a library, private playlists, the player) are new sibling domains, not new methods on `CatalogueService`.
+A new feature area is a new sibling domain, not new methods on an existing service.
 
 1. Pick its place in the import-linter `layers` contract. It may import only what sits below it.
 2. Create `spotify_web_player_api/spotify/<domain>/service.py`.
-3. Add `cli.py` when a command needs it, and add its typer app in `spotify_web_player_api/cli.py`.
-4. Export the service, its models and its errors from `spotify_web_player_api/__init__.py`.
-5. Once two domains share the connection, the code that opens it moves out of `CatalogueService.open` into a `lifespan/` package, as the template has it.
+3. Add the service to `SpotifyServices` and build it in `open_spotify_services`.
+4. Add `cli.py` when a command needs it, and add its typer app in `spotify_web_player_api/cli.py`.
+5. Export the service, its models and its errors from `spotify_web_player_api/__init__.py`.
 
 ## The connection package
 
 ```
 spotify_web_player_api/infrastructure/spotify_api/
   auth.py            the web player build, the anonymous token flow, WebPlayerAuthenticator
-  client.py          SpotifyApiClient: one method per persisted query, typed arguments, returns models
+  client.py          SpotifyApiClient: one method per persisted query and playlist change, typed arguments, returns models
+  connect_client.py  SpotifyConnectClient: the player's websocket, device list and commands
   schemas.py         request and response bodies as Pydantic models, and parse_response
-  types.py           WebPlayerBuild, WebPlayerCredentials, WebPlayerSession
-  enums.py           SpotifyApiOperation: the persisted queries this client sends
+  types.py           WebPlayerBuild, WebPlayerCredentials, WebPlayerSession, ConnectConnection
+  enums.py           SpotifyApiOperation: the persisted queries this client sends, and which need a login
   errors.py          SpotifyApiError and the cases callers handle
 ```
 
-- httpx is the one HTTP client. `SpotifyApiClient.open` opens one `httpx.AsyncClient` with default headers and an explicit `httpx.Timeout`.
+- httpx is the one HTTP client. `SpotifyApiClient.open` opens one `httpx.AsyncClient` with default headers and an explicit `httpx.Timeout`. The player's websocket is the one thing httpx cannot do; `websockets` opens it.
 - The client method is the contract. It is named after Spotify's operation (`search_desktop` sends `searchDesktop`), maps statuses to exceptions and returns a model. Callers never see `httpx.Response` or raw dicts.
 - A response model flattens Spotify's nested GraphQL with `AliasPath`, so a caller reads `track.album.name`, not `track.albumOfTrack.name`. Wire names appear only in aliases. Response models ignore fields they do not name: Spotify adds fields weekly.
 - A resource that may be missing is a union discriminated on `__typename`. The missing member raises `SpotifyApiNotFoundError` from `get_found()`, so no caller checks a type.
 - Credentials live in the authenticator, never in a caller. One lock guards the session, so parallel callers open or renew it once. The token is renewed inside the first call that finds it within 60 seconds of expiry.
-- Recovery is bounded: a 401 (token refused) or a 412 (query hash refused) drops the session, opens a new one and resends once. A new session first tries the build it already holds and reloads the web player only when the token endpoint refuses it.
+- A login is one cookie, `sp_dc`, sent with the token request. It turns the same request into a signed-in token; nothing else changes. An operation that needs a login says so on `SpotifyApiOperation.needs_login`, and raises `SpotifyApiLoginError` before any request when there is no cookie. A cookie Spotify answers with an anonymous token raises the same error.
+- Playlist creation, renaming and deletion are not GraphQL: they post change lists to `spclient.wg.spotify.com/playlist/v2`. Deleting a playlist removes it from the account's root list, as the web player does.
+- A player call opens `wss://dealer.spotify.com`, reads the connection identifier from its first message, registers a hidden observer device with it, and gets the cluster (devices, active device, player state) back. Commands post to `connect-state/v1` from that controller to the target device. The observer is deleted and the websocket closed when the call ends.
+- Recovery is bounded, in `WebPlayerAuthenticator.send_authorized`: a 401 (token refused) or a 412 (query hash refused) drops the session, opens a new one and resends once. A change that was refused with a 401 was not applied, so resending it is safe. A new session first tries the build it already holds and reloads the web player only when the token endpoint refuses it.
 - A query hash that is not in the main script is looked up once, by downloading the player's other script chunks, eight at a time.
 - Retries: `httpx.AsyncHTTPTransport(retries=2)` retries a failed connect ([transports](https://www.python-httpx.org/advanced/transports/)). Nothing else is retried. A 429 raises `SpotifyApiRateLimitedError` with `retry_after_seconds`, and the calling app decides whether to wait.
 - Tokens and the one-time password secret are `SecretStr`. They never appear in an error message.
@@ -105,13 +114,13 @@ spotify_web_player_api/infrastructure/spotify_api/
 
 The library writes no logs. It raises, and the calling app logs.
 
-- Every error is a `SpotifyApiError` or a `CatalogueError`. A network failure leaves as httpx's own `httpx.TransportError`.
+- Every error is a `SpotifyApiError`, a `CatalogueError` or a `PlayerError`. A network failure leaves as httpx's own `httpx.TransportError`.
 - An error message is a fixed sentence. It never copies exception text or a response body. A value a caller needs travels as an attribute (`status_code`, `retry_after_seconds`).
 - `SpotifyApiResponseError` and `SpotifyApiWebPlayerError` mean Spotify changed its answers or its web player, and this package needs a fix. `AGENTS.md` says where to look.
 
 ## CLI
 
-One entry point, `python -m spotify_web_player_api` (and `spotify-web-player-api` in `[project.scripts]`), built on typer. A domain's commands live in its `cli.py` and are added in `spotify_web_player_api/cli.py`. A command opens the service, calls one method and prints the result as JSON on stdout. A known error prints one line on stderr and exits 1.
+One entry point, `python -m spotify_web_player_api` (and `spotify-web-player-api` in `[project.scripts]`), built on typer. A domain's commands live in its `cli.py` and are added in `spotify_web_player_api/cli.py`. A command calls `render_use_case` from `lifespan/command.py`, which opens the services, calls one method and prints the result as JSON on stdout. A known error prints one line on stderr and exits 1. The root option `--session-cookie-file` names a file holding the cookie: a secret is never a command argument.
 
 ## Python and async
 
@@ -147,7 +156,7 @@ Code reads like a sentence at the call site: `await catalogue.list_playlist_item
 - A function takes at most one positional subject besides `self`. Everything after it is keyword-only (ruff `PLR0917` with `max-positional-args = 1`). Typer commands are the exception: typer reads positional parameters as the command's arguments.
 - Names are long form, whole words: `configuration`, not `cfg`, and `error`, not `e` (`semgrep/naming-rules.yaml`).
 - A name doesn't repeat the type: `tracks`, not `track_list`.
-- Functions are verb plus object and say what they return. `get_` returns one thing or raises, `find_` returns one thing or `None`, `list_` returns a list and `count_` an int. `tools/check_function_names.py` holds those four to their return types, and refuses a first word that is not in its `ALLOWED_VERBS`. A new verb joins that list in the same change. `fetch_`, `query_` and `search_` are there because a client method carries Spotify's operation name.
+- Functions are verb plus object and say what they return. `get_` returns one thing or raises, `find_` returns one thing or `None`, `list_` returns a list and `count_` an int. `tools/check_function_names.py` holds those four to their return types, and refuses a first word that is not in its `ALLOWED_VERBS`. A new verb joins that list in the same change. `fetch_`, `query_` and `search_` are there because a client method carries Spotify's operation name, and `play_`, `pause_`, `resume_` and `seek_` because the player's methods are its commands.
 - Wire models put the thing first and the role last. A request body ends in `Request` or `Variables`. A response ends in `Response` or `Data`, or names its part (`TrackDetails`, `Image`), never `View`.
 - Units go in the name when the type doesn't carry them: `timeout_seconds`, `duration_milliseconds`, `released_at`.
 - Constants are `UPPER_SNAKE_CASE`.
@@ -186,6 +195,6 @@ What the config does not say:
 
 ## Verification
 
-No unit tests. Verification is running the real system: the gates above day to day, a command through the CLI, and the flows in `e2e/`, which call live Spotify through `CatalogueService`. A flow is one journey through the public API. It is due after a change to its journey's behaviour, to a response model or to the token flow. Flows run by hand, never as a CI or hook gate, because they depend on Spotify answering. `e2e/README.md` holds the rules for writing one.
+No unit tests. Verification is running the real system: the gates above day to day, a command through the CLI, and the flows in `e2e/`, which call live Spotify through `open_spotify_services`. A flow is one journey through the public API. It is due after a change to its journey's behaviour, to a response model or to the token flow. Flows run by hand, never as a CI or hook gate, because they depend on Spotify answering. `e2e/README.md` holds the rules for writing one.
 
 When work is split into steps, every step passes the gates. A step that changes behaviour runs the flows it touches, once. After the last step the same flows run once more, from the base of the work, so steps that pass alone are also checked together. When a flow fails, run it on the base before blaming the step: red there too means Spotify changed, not the step.

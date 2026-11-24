@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, SecretStr
 
+from spotify_web_player_api.infrastructure.spotify_api.schemas import ConnectCluster
+
 
 class WebPlayerBuild(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -26,3 +28,10 @@ class WebPlayerSession(BaseModel):
 
     build: WebPlayerBuild
     credentials: WebPlayerCredentials
+
+
+class ConnectConnection(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    controller_identifier: str
+    cluster: ConnectCluster

@@ -1,5 +1,6 @@
 import asyncio
 import base64
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 import hmac
@@ -11,7 +12,11 @@ import httpx
 from pydantic import SecretStr
 
 from spotify_web_player_api.infrastructure.spotify_api.enums import SpotifyApiOperation
-from spotify_web_player_api.infrastructure.spotify_api.errors import SpotifyApiStatusError, SpotifyApiWebPlayerError
+from spotify_web_player_api.infrastructure.spotify_api.errors import (
+    SpotifyApiLoginError,
+    SpotifyApiStatusError,
+    SpotifyApiWebPlayerError,
+)
 from spotify_web_player_api.infrastructure.spotify_api.schemas import (
     AccessTokenResponse,
     ApplicationServerConfigurationResponse,
@@ -41,6 +46,7 @@ CHUNK_HASH = re.compile(r"[0-9a-f]{8,}")
 CREDENTIALS_EXPIRY_MARGIN = timedelta(seconds=60)
 ONE_TIME_PASSWORD_PERIOD_SECONDS = 30
 MAXIMUM_PARALLEL_CHUNK_DOWNLOADS = 8
+REJECTED_SESSION_STATUS_CODES = frozenset({httpx.codes.UNAUTHORIZED, httpx.codes.PRECONDITION_FAILED})
 
 
 def generate_one_time_password(secret: SecretStr, *, moment: datetime) -> str:
@@ -123,7 +129,9 @@ async def load_complete_web_player_build(http: httpx.AsyncClient, *, build: WebP
     )
 
 
-async def create_web_player_credentials(http: httpx.AsyncClient, *, build: WebPlayerBuild) -> WebPlayerCredentials:
+async def create_web_player_credentials(
+    http: httpx.AsyncClient, *, build: WebPlayerBuild, session_cookie: SecretStr | None
+) -> WebPlayerCredentials:
     one_time_password = generate_one_time_password(build.one_time_password_secret, moment=datetime.now(UTC))
     access_token = parse_response(
         await http.get(
@@ -135,9 +143,12 @@ async def create_web_player_credentials(http: httpx.AsyncClient, *, build: WebPl
                 "totpServer": one_time_password,
                 "totpVer": str(build.one_time_password_version),
             },
+            headers={} if session_cookie is None else {"cookie": f"sp_dc={session_cookie.get_secret_value()}"},
         ),
         model=AccessTokenResponse,
     )
+    if session_cookie is not None and access_token.is_anonymous:
+        raise SpotifyApiLoginError("Spotify did not accept the session cookie")
     client_token = parse_response(
         await http.post(
             "https://clienttoken.spotify.com/v1/clienttoken",
@@ -159,30 +170,52 @@ async def create_web_player_credentials(http: httpx.AsyncClient, *, build: WebPl
     )
 
 
-async def open_web_player_session(http: httpx.AsyncClient, *, known_build: WebPlayerBuild | None) -> WebPlayerSession:
+async def open_web_player_session(
+    http: httpx.AsyncClient, *, known_build: WebPlayerBuild | None, session_cookie: SecretStr | None
+) -> WebPlayerSession:
     if known_build is not None:
         with suppress(SpotifyApiStatusError):
             return WebPlayerSession(
-                build=known_build, credentials=await create_web_player_credentials(http, build=known_build)
+                build=known_build,
+                credentials=await create_web_player_credentials(http, build=known_build, session_cookie=session_cookie),
             )
     build = await load_web_player_build(http)
-    return WebPlayerSession(build=build, credentials=await create_web_player_credentials(http, build=build))
+    return WebPlayerSession(
+        build=build,
+        credentials=await create_web_player_credentials(http, build=build, session_cookie=session_cookie),
+    )
+
+
+def build_authorization_headers(session: WebPlayerSession) -> dict[str, str]:
+    return {
+        "authorization": f"Bearer {session.credentials.access_token.get_secret_value()}",
+        "client-token": session.credentials.client_token.get_secret_value(),
+        "spotify-app-version": session.build.client_version,
+        "app-platform": "WebPlayer",
+        "accept": "application/json",
+        "content-type": "application/json;charset=UTF-8",
+    }
 
 
 class WebPlayerAuthenticator:
-    def __init__(self, *, http: httpx.AsyncClient) -> None:
+    def __init__(self, *, http: httpx.AsyncClient, session_cookie: SecretStr | None) -> None:
         self.http = http
+        self.session_cookie = session_cookie
         self.lock = asyncio.Lock()
         self.session: WebPlayerSession | None = None
 
-    async def get_session(self, operation: SpotifyApiOperation) -> WebPlayerSession:
+    async def get_session(self, *, operation: SpotifyApiOperation | None, needs_login: bool) -> WebPlayerSession:
+        if needs_login and self.session_cookie is None:
+            raise SpotifyApiLoginError("This call needs a session cookie")
         async with self.lock:
             session = self.session
             if session is None or session.credentials.expires_at - datetime.now(UTC) < CREDENTIALS_EXPIRY_MARGIN:
                 session = await open_web_player_session(
-                    self.http, known_build=None if session is None else session.build
+                    self.http,
+                    known_build=None if session is None else session.build,
+                    session_cookie=self.session_cookie,
                 )
-            if operation not in session.build.query_hashes and session.build.chunk_urls:
+            if operation is not None and operation not in session.build.query_hashes and session.build.chunk_urls:
                 session = WebPlayerSession(
                     build=await load_complete_web_player_build(self.http, build=session.build),
                     credentials=session.credentials,
@@ -194,3 +227,18 @@ class WebPlayerAuthenticator:
         async with self.lock:
             if self.session is rejected_session:
                 self.session = None
+
+    async def send_authorized(
+        self,
+        send: Callable[[WebPlayerSession], Awaitable[httpx.Response]],
+        *,
+        operation: SpotifyApiOperation | None,
+        needs_login: bool,
+    ) -> httpx.Response:
+        session = await self.get_session(operation=operation, needs_login=needs_login)
+        response = await send(session)
+        if response.status_code in REJECTED_SESSION_STATUS_CODES:
+            await self.forget_session(session)
+            session = await self.get_session(operation=operation, needs_login=needs_login)
+            response = await send(session)
+        return response

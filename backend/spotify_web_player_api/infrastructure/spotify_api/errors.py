@@ -24,3 +24,11 @@ class SpotifyApiNotFoundError(SpotifyApiError):
 
 class SpotifyApiWebPlayerError(SpotifyApiError):
     pass
+
+
+class SpotifyApiLoginError(SpotifyApiError):
+    pass
+
+
+class SpotifyApiConnectionError(SpotifyApiError):
+    pass
