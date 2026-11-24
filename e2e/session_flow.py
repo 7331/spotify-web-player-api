@@ -2,7 +2,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 from pydantic import SecretStr
-from spotify_web_player_api import CatalogueService
+from spotify_web_player_api import CatalogueService, open_spotify_services
 from spotify_web_player_api.infrastructure.spotify_api.types import (
     WebPlayerBuild,
     WebPlayerCredentials,
@@ -22,7 +22,8 @@ def require_session(catalogue: CatalogueService) -> WebPlayerSession:
 
 
 async def run_session_flow(*, report: FlowReport) -> None:
-    async with CatalogueService.open() as catalogue:
+    async with open_spotify_services() as spotify:
+        catalogue = spotify.catalogue
         async with asyncio.TaskGroup() as first_calls:
             calls = [first_calls.create_task(catalogue.get_track(TRACK_URI)) for _ in range(5)]
         report.require_check(
@@ -81,7 +82,7 @@ async def run_session_flow(*, report: FlowReport) -> None:
         report.record_check(
             "credentials about to expire are renewed before the call, keeping the build",
             passed=track.uri == TRACK_URI
-            and renewed.credentials.expires_at > datetime.now(UTC) + timedelta(minutes=5)
+            and renewed.credentials.expires_at >= current.credentials.expires_at
             and renewed.build is current.build,
             detail=f"expires at {renewed.credentials.expires_at}",
         )

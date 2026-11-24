@@ -5,6 +5,7 @@ import httpx
 from pydantic import AliasPath, BaseModel, ConfigDict, Field, SecretStr, SerializeAsAny, ValidationError
 from pydantic.alias_generators import to_camel
 
+from spotify_web_player_api.infrastructure.spotify_api.enums import PlayerCommandEndpoint, PlaylistOperationKind
 from spotify_web_player_api.infrastructure.spotify_api.errors import (
     SpotifyApiNotFoundError,
     SpotifyApiRateLimitedError,
@@ -23,7 +24,10 @@ class SpotifyApiResponse(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore", alias_generator=to_camel)
 
 
-def parse_response[ResponseT: SpotifyApiResponse](response: httpx.Response, *, model: type[ResponseT]) -> ResponseT:
+MAXIMUM_DEVICE_VOLUME = 65535
+
+
+def require_successful_response(response: httpx.Response) -> None:
     if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
         retry_after = response.headers.get("retry-after", "")
         raise SpotifyApiRateLimitedError(
@@ -33,6 +37,10 @@ def parse_response[ResponseT: SpotifyApiResponse](response: httpx.Response, *, m
         )
     if response.is_error:
         raise SpotifyApiStatusError(f"Spotify answered {response.status_code}", status_code=response.status_code)
+
+
+def parse_response[ResponseT: SpotifyApiResponse](response: httpx.Response, *, model: type[ResponseT]) -> ResponseT:
+    require_successful_response(response)
     try:
         return model.model_validate_json(response.content)
     except ValidationError as error:
@@ -47,6 +55,7 @@ class AccessTokenResponse(SpotifyApiResponse):
     access_token: SecretStr
     client_id: str
     expires_at: datetime = Field(validation_alias="accessTokenExpirationTimestampMs")
+    is_anonymous: bool
 
 
 class ClientTokenDeviceRequest(SpotifyApiRequest):
@@ -402,29 +411,29 @@ class PlaylistTrack(SpotifyApiResponse):
     artists: tuple[ArtistReference, ...] = Field(validation_alias=AliasPath("artists", "items"))
     album: AlbumReference = Field(validation_alias="albumOfTrack")
 
-    def find_track(self) -> PlaylistTrack | None:
+    def find_item(self) -> PlaylistTrack | None:
         return self
 
 
-class PlaylistOtherItem(SpotifyApiResponse):
+class OtherItem[ItemT](SpotifyApiResponse):
     model_config = ConfigDict(regex_engine="python-re")
 
-    typename: str = Field(validation_alias="__typename", pattern=r"^(?!Track$)")
+    typename: str = Field(validation_alias="__typename", pattern=r"^(?!(Track|Playlist)$)")
 
-    def find_track(self) -> PlaylistTrack | None:
+    def find_item(self) -> ItemT | None:
         return None
 
 
 class PlaylistItem(SpotifyApiResponse):
     uid: str
     added_at: datetime | None = Field(default=None, validation_alias=AliasPath("addedAt", "isoString"))
-    content: Annotated[PlaylistTrack | PlaylistOtherItem, Field(union_mode="left_to_right")] = Field(
+    content: Annotated[PlaylistTrack | OtherItem[PlaylistTrack], Field(union_mode="left_to_right")] = Field(
         validation_alias=AliasPath("itemV2", "data")
     )
 
     @property
     def track(self) -> PlaylistTrack | None:
-        return self.content.find_track()
+        return self.content.find_item()
 
 
 class PlaylistContents(FoundResource):
@@ -456,3 +465,277 @@ class QueryTrackCreditsData(SpotifyApiResponse):
     track: Annotated[TrackCredits | MissingResource, Field(discriminator="typename")] = Field(
         validation_alias="trackUnion"
     )
+
+
+class EmptyVariables(SpotifyApiRequest):
+    pass
+
+
+class PageVariables(SpotifyApiRequest):
+    offset: int
+    limit: int
+
+
+class LibraryVariables(SpotifyApiRequest):
+    offset: int
+    limit: int
+    filters: tuple[str, ...]
+    order: str | None = None
+    text_filter: str = ""
+    features: tuple[str, ...] = ()
+    folder_uri: str | None = None
+    flatten: bool = True
+    expanded_folders: tuple[str, ...] = ()
+    include_folders_when_flattening: bool = False
+
+
+class EntitiesVariables(SpotifyApiRequest):
+    uris: tuple[str, ...]
+
+
+class AddToLibraryVariables(SpotifyApiRequest):
+    library_item_uris: tuple[str, ...]
+    interaction_id: str
+
+
+class RemoveFromLibraryVariables(SpotifyApiRequest):
+    library_item_uris: tuple[str, ...]
+
+
+class PlaylistPositionVariables(SpotifyApiRequest):
+    move_type: str = "BOTTOM_OF_PLAYLIST"
+    from_uid: str | None = None
+
+
+class AddToPlaylistVariables(SpotifyApiRequest):
+    playlist_item_uris: tuple[str, ...]
+    playlist_uri: str
+    new_position: PlaylistPositionVariables = PlaylistPositionVariables()
+
+
+class RemoveFromPlaylistVariables(SpotifyApiRequest):
+    uids: tuple[str, ...]
+    playlist_uri: str
+
+
+class ProfileAttributesData(SpotifyApiResponse):
+    profile: UserReference = Field(validation_alias=AliasPath("me", "profile"))
+
+
+class LibraryPlaylist(SpotifyApiResponse):
+    typename: Literal["Playlist"] = Field(validation_alias="__typename")
+    uri: str
+    name: str
+    description: str
+    owner: UserReference = Field(validation_alias=AliasPath("ownerV2", "data"))
+    cover_images: tuple[Image, ...] = Field(default=(), validation_alias=AliasPath("images", "items", 0, "sources"))
+    can_edit_items: bool = Field(validation_alias=AliasPath("currentUserCapabilities", "canEditItems"))
+
+    def find_item(self) -> LibraryPlaylist | None:
+        return self
+
+
+class LibraryEntry(SpotifyApiResponse):
+    added_at: datetime = Field(validation_alias=AliasPath("addedAt", "isoString"))
+    content: Annotated[LibraryPlaylist | OtherItem[LibraryPlaylist], Field(union_mode="left_to_right")] = Field(
+        validation_alias=AliasPath("item", "data")
+    )
+
+    @property
+    def playlist(self) -> LibraryPlaylist | None:
+        return self.content.find_item()
+
+
+class LibraryData(SpotifyApiResponse):
+    entries: Page[LibraryEntry] = Field(validation_alias=AliasPath("me", "libraryV3"))
+
+
+class LikedTrack(SpotifyApiResponse):
+    typename: Literal["Track"] = Field(validation_alias="__typename")
+    name: str
+    duration_milliseconds: int = Field(validation_alias=AliasPath("duration", "totalMilliseconds"))
+    track_number: int
+    disc_number: int
+    content_rating: str = Field(validation_alias=AliasPath("contentRating", "label"))
+    is_playable: bool = Field(validation_alias=AliasPath("playability", "playable"))
+    artists: tuple[ArtistReference, ...] = Field(validation_alias=AliasPath("artists", "items"))
+    album: AlbumReference = Field(validation_alias="albumOfTrack")
+
+    def find_item(self) -> LikedTrack | None:
+        return self
+
+
+class LikedTrackEntry(SpotifyApiResponse):
+    uri: str = Field(validation_alias=AliasPath("track", "_uri"))
+    added_at: datetime = Field(validation_alias=AliasPath("addedAt", "isoString"))
+    content: Annotated[LikedTrack | OtherItem[LikedTrack], Field(union_mode="left_to_right")] = Field(
+        validation_alias=AliasPath("track", "data")
+    )
+
+    @property
+    def track(self) -> LikedTrack | None:
+        return self.content.find_item()
+
+
+class FetchLibraryTracksData(SpotifyApiResponse):
+    tracks: Page[LikedTrackEntry] = Field(validation_alias=AliasPath("me", "library", "tracks"))
+
+
+class LibraryLookup(SpotifyApiResponse):
+    is_saved: bool = Field(validation_alias=AliasPath("data", "saved"))
+
+
+class AreEntitiesInLibraryData(SpotifyApiResponse):
+    lookups: tuple[LibraryLookup, ...] = Field(validation_alias="lookup")
+
+
+class AddToLibraryData(SpotifyApiResponse):
+    confirmation: Literal["AddLibraryItemsResponse"] = Field(
+        validation_alias=AliasPath("addLibraryItems", "__typename")
+    )
+
+
+class RemoveFromLibraryData(SpotifyApiResponse):
+    confirmation: Literal["RemoveLibraryItemsResponse"] = Field(
+        validation_alias=AliasPath("removeLibraryItems", "__typename")
+    )
+
+
+class AddToPlaylistData(SpotifyApiResponse):
+    confirmation: Literal["AddItemsToPlaylistPayload"] = Field(
+        validation_alias=AliasPath("addItemsToPlaylist", "__typename")
+    )
+
+
+class RemoveFromPlaylistData(SpotifyApiResponse):
+    confirmation: Literal["RemoveItemsFromPlaylistPayload"] = Field(
+        validation_alias=AliasPath("removeItemsFromPlaylist", "__typename")
+    )
+
+
+class PlaylistAttributeValuesRequest(SpotifyApiRequest):
+    name: str | None = None
+    description: str | None = None
+
+
+class RootlistItemRequest(SpotifyApiRequest):
+    uri: str
+    attributes: dict[str, str] | None = None
+
+
+class RootlistAdditionRequest(SpotifyApiRequest):
+    items: tuple[RootlistItemRequest, ...]
+    add_first: bool = True
+
+
+class RootlistRemovalRequest(SpotifyApiRequest):
+    items: tuple[RootlistItemRequest, ...]
+    items_as_key: bool = True
+
+
+class PlaylistOperationRequest(SpotifyApiRequest):
+    kind: PlaylistOperationKind
+    update_list_attributes: dict[str, dict[str, PlaylistAttributeValuesRequest]] | None = None
+    addition: RootlistAdditionRequest | None = Field(default=None, alias="add")
+    removal: RootlistRemovalRequest | None = Field(default=None, alias="rem")
+
+
+class PlaylistCreationRequest(SpotifyApiRequest):
+    operations: tuple[PlaylistOperationRequest, ...] = Field(alias="ops")
+
+
+class PlaylistDeltaRequest(SpotifyApiRequest):
+    operations: tuple[PlaylistOperationRequest, ...] = Field(alias="ops")
+    information: dict[str, dict[str, str]] = Field(default={"source": {"client": "WEBPLAYER"}}, alias="info")
+
+
+class PlaylistChangesRequest(SpotifyApiRequest):
+    deltas: tuple[PlaylistDeltaRequest, ...]
+
+
+class PlaylistCreationResponse(SpotifyApiResponse):
+    uri: str
+
+
+class PlaylistChangesResponse(SpotifyApiResponse):
+    revision: str
+
+
+class ConnectRequest(SpotifyApiRequest):
+    model_config = ConfigDict(alias_generator=None)
+
+
+class ConnectResponse(SpotifyApiResponse):
+    model_config = ConfigDict(alias_generator=None)
+
+
+class PlayerCommandLoggingRequest(ConnectRequest):
+    page_instance_ids: tuple[str, ...] = ()
+    interaction_ids: tuple[str, ...] = ()
+    command_id: str
+
+
+class PlayerCommandRequest(ConnectRequest):
+    endpoint: PlayerCommandEndpoint
+    logging_parameters: PlayerCommandLoggingRequest = Field(alias="logging_params")
+
+
+class PlayerContextRequest(ConnectRequest):
+    uri: str
+    url: str
+    metadata: dict[str, str] = {}
+
+
+class PlayCommandRequest(PlayerCommandRequest):
+    context: PlayerContextRequest
+    play_origin: dict[str, str] = {"feature_identifier": "harmony", "referrer_identifier": "your_library"}
+    options: dict[str, bool | int] = {"initially_paused": False, "seek_to": 0}
+
+
+class SeekCommandRequest(PlayerCommandRequest):
+    value: int
+    position: int
+    relative: str = "beginning"
+
+
+class PlayerCommandEnvelopeRequest(ConnectRequest):
+    command: SerializeAsAny[PlayerCommandRequest]
+
+
+class VolumeRequest(ConnectRequest):
+    volume: int
+
+
+class PlayerCommandResponse(ConnectResponse):
+    acknowledgement_id: str = Field(validation_alias="ack_id")
+
+
+class DealerConnectionMessage(ConnectResponse):
+    connection_id: str = Field(validation_alias=AliasPath("headers", "Spotify-Connection-Id"))
+
+
+class ConnectDevice(ConnectResponse):
+    device_id: str
+    name: str
+    device_type: str
+    can_play: bool = False
+    volume: int = 0
+
+    @property
+    def volume_percent(self) -> int:
+        return round(self.volume * 100 / MAXIMUM_DEVICE_VOLUME)
+
+
+class ConnectPlayerState(ConnectResponse):
+    track_uri: str | None = Field(default=None, validation_alias=AliasPath("track", "uri"))
+    context_uri: str | None = None
+    is_playing: bool = False
+    is_paused: bool = False
+    position_milliseconds: int = Field(default=0, validation_alias="position_as_of_timestamp")
+    duration_milliseconds: int = Field(default=0, validation_alias="duration")
+
+
+class ConnectCluster(ConnectResponse):
+    devices: dict[str, ConnectDevice] = {}
+    active_device_id: str | None = None
+    player_state: ConnectPlayerState | None = None

@@ -14,7 +14,7 @@ to use the library and run its checks.
 - Arm auto-merge when you open the pull request: `gh pr merge --auto --squash`. GitHub squashes it once `Check` and
   `Conventional title` pass on a branch that is up to date with `main`. Never merge by hand, and never push past a
   red check.
-- Leave auto-merge off for a change to how the client gets its token (`infrastructure/spotify_api/auth.py`). The
+- Leave auto-merge off for a change to how the client gets its token (`infrastructure/spotify_api/authentication.py`). The
   owner reads those before they merge.
 - Run `uvx prek run --stage pre-push --all-files` before you push. The e2e flows run by hand when the change needs
   one.
@@ -27,33 +27,40 @@ ruleset. The ruleset goes last because it refuses a direct push to `main`.
 
 ## Deliberate differences from the template
 
-This is a client library other apps import, not a service. `BACKEND-API.md` describes it as it is; this list is what
-a `copier update` will try to bring back.
+This is a client library other apps import, not a service. It started from the template and does not follow it by
+tool: a rule the template gains is carried over by hand when it applies to a client. `BACKEND-API.md` describes the
+library as it is; this list is what it dropped or changed.
 
 - The importable package is `spotify_web_player_api`, not the template's `app`: a library installed into another
   project cannot own the name `app`. Every gate script, hook and contract names that package.
 - No FastAPI app, uvicorn, Docker image, compose file, deploy folder, OpenAPI document, middleware, error envelope or
   health route, and none of their hooks, CI jobs or Dependabot entries.
 - No `configuration.py`, pydantic-settings or environment variable. The two values a caller may change (language and
-  timeout) are keyword arguments of `CatalogueService.open`. An app that wants them from its environment reads them
+  timeout) are keyword arguments of `open_spotify_services`. An app that wants them from its environment reads them
   in its own `configuration.py`.
 - No logging and no structlog: the library raises typed errors and the calling app logs them. `logging` is on the
   banned-api list.
-- No `lifespan/` package. `SpotifyApiClient.open` owns the one `httpx.AsyncClient`, and `CatalogueService.open` wraps
-  it. The package returns when a second domain has to share the client.
+- `lifespan/` holds only `SpotifyServices`, `open_spotify_services` and the CLI's `render_use_case`: no `Resources`,
+  no process roles, no request dependencies. `SpotifyApiClient.open` owns the one `httpx.AsyncClient`.
 - No stamina. The httpx transport retries a failed connect twice. A 429 raises `SpotifyApiRateLimitedError` with
   `retry_after_seconds` and the caller decides; a 401 or a 412 rebuilds the session once and resends once.
 - No shared token-refresh task (owner, 2026-11-24: "super stateless"). The token is renewed inside the call that
   finds it within 60 seconds of expiry, under the authenticator's one lock, so parallel callers never renew twice.
 - The response models flatten Spotify's nested GraphQL with `AliasPath`, one model per operation result, instead of
   mirroring every wire level. Wire names live only in the aliases.
-- Signed-in features (library, private playlists, player control) are not built (owner, 2026-11-24: "no need for
-  auth'd shit rn"). They would be new sibling domains under `spotify/` and a cookie on the authenticator.
+- A login is one `sp_dc` cookie passed to `open_spotify_services` (owner, 2026-11-24: "minimal cookie"). There is no
+  password login, no cookie storage and no browser import, which the source project has.
+- The player is a remote control of the account's devices. Fetching audio is not built and will not be: full tracks
+  are DRM-protected.
+- A player call opens and closes its own websocket, so nothing runs between calls. The cost is about half a second
+  per call, and no push events: playback state is read, never streamed.
 - semgrep: the rules about typed logs, `Resources`, `app.state` and ASGI middlewares are removed with the code they
-  guarded. `fetch`, `query` and `search` joined `ALLOWED_VERBS`: the client's methods carry Spotify's operation names.
+  guarded. `fetch`, `query`, `search`, `play`, `pause`, `resume` and `seek` joined `ALLOWED_VERBS`: the clients' methods carry
+  Spotify's operation and command names.
 - The e2e flows call live Spotify through the library. There is no compose stack to start.
-- `BACKEND-API.md` is rewritten for a library. A `copier update` conflicts in it; keep this repository's text and
-  carry over only a rule that applies to a client.
+- `BACKEND-API.md` is rewritten for a library.
+- typer and uvloop are the optional `cli` extra, not dependencies: an app that imports the library does not install
+  a command-line framework or an event loop it did not choose. The `dev` group installs the extra.
 
 ## What was verified against Spotify
 
@@ -70,8 +77,25 @@ Live on 2026-11-24, with httpx over HTTP/2 and a desktop Chrome user agent. No b
   answers 400 on the token endpoint.
 - A URI that does not exist answers 200 with `__typename: "NotFound"` in place of the resource.
 - `getTrack` also answered without the `client-token` header. The client still sends it, as the web player does.
+- Signed in (a free account): the `sp_dc` cookie alone, sent as a `cookie` header on `GET /api/token`, answers
+  `isAnonymous: false`. `profileAttributes`, `libraryV3`, `fetchLibraryTracks`, `areEntitiesInLibrary`, `addToLibrary`,
+  `removeFromLibrary`, `addToPlaylist` and `removeFromPlaylist` answer with that token, and a mutation confirms with a
+  `__typename` the response model pins. Creating, renaming and deleting a playlist through `playlist/v2` answer a
+  `revision`. The fixed hosts `spclient.wg.spotify.com` and `dealer.spotify.com` work; no `apresolve` lookup is needed.
+- The anonymous token endpoint hands the same token to the same address until it expires, so a renewal inside the
+  last minute returns the old token and the next call asks again.
+- Reads lag writes: a rename or a removal from the library was applied, yet `fetchPlaylistMetadata` and `libraryV3`
+  answered the old state in some runs, for more than 15 seconds at worst, and a playlist read right after its
+  creation answered `NotFound` once and a `Playlist` without its `content` once. So `create_playlist` returns the URI
+  and reads nothing back. A single clean run shows every change within half a second.
+- After about a dozen full e2e runs in an hour, anonymous `getAlbum` answered 500 twice. Whether that was the volume
+  or Spotify's own trouble is unknown. Nothing retries a 5xx; the caller sees `SpotifyApiStatusError`. `e2e/eventually.py` waits for it.
+- Player: the device list and an idle cluster were read live. `play` and a transfer to an idle browser tab answered
+  200 with an `ack_id` and the tab stayed silent. No run has yet seen a device playing, so `ConnectPlayerState`'s
+  fields and the effect of `play`, `pause`, `resume`, `skip`, `seek` and volume are taken from the source project and
+  unproven here. `e2e/player_flow.py` proves them once a device is playing.
 - A playlist item's data is a `Track` in every item seen so far. Any other `__typename` (an episode, a removed
-  track) parses as `PlaylistOtherItem` and its `track` is `None`; a `Track` that no longer matches the model fails
+  track) parses as `OtherItem` and its `track` is `None`; a `Track` that no longer matches the model fails
   loudly.
 
 ## Following the source project
@@ -80,4 +104,4 @@ Spotify changes this API without notice, and [Aran404/SpotAPI](https://github.co
 first. Nothing merges from there: this repository shares no history with it. To read its fix,
 `git remote add upstream https://github.com/Aran404/SpotAPI && git fetch upstream`, then
 `git log -p upstream/main -- spotapi/session.py spotapi/_protocol spotapi/query.py`, and port the change by hand into
-`infrastructure/spotify_api/auth.py` or `client.py`.
+`infrastructure/spotify_api/authentication.py` or `client.py`.

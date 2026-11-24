@@ -1,5 +1,7 @@
 from spotify_web_player_api.infrastructure.spotify_api.errors import (
+    SpotifyApiConnectionError,
     SpotifyApiError,
+    SpotifyApiLoginError,
     SpotifyApiNotFoundError,
     SpotifyApiRateLimitedError,
     SpotifyApiResponseError,
@@ -14,7 +16,12 @@ from spotify_web_player_api.infrastructure.spotify_api.schemas import (
     ArtistReference,
     ArtistRelease,
     ArtistTopTrack,
+    ConnectDevice,
+    ConnectPlayerState,
     Image,
+    LibraryPlaylist,
+    LikedTrack,
+    LikedTrackEntry,
     PlaylistDetails,
     PlaylistItem,
     PlaylistTrack,
@@ -27,9 +34,16 @@ from spotify_web_player_api.infrastructure.spotify_api.schemas import (
     TrackDetails,
     UserReference,
 )
+from spotify_web_player_api.lifespan.composition import open_spotify_services
+from spotify_web_player_api.lifespan.resources import SpotifyServices
 from spotify_web_player_api.spotify.catalogue.errors import CatalogueError, InvalidSpotifyReferenceError
 from spotify_web_player_api.spotify.catalogue.service import CatalogueService
 from spotify_web_player_api.spotify.catalogue.types import SearchResults
+from spotify_web_player_api.spotify.library.service import LibraryService
+from spotify_web_player_api.spotify.player.errors import NoPlayerDeviceError, PlayerError
+from spotify_web_player_api.spotify.player.service import PlayerService
+from spotify_web_player_api.spotify.player.types import Playback
+from spotify_web_player_api.spotify.playlists.service import PlaylistService
 
 __all__ = [
     "AlbumDetails",
@@ -41,24 +55,39 @@ __all__ = [
     "ArtistTopTrack",
     "CatalogueError",
     "CatalogueService",
+    "ConnectDevice",
+    "ConnectPlayerState",
     "Image",
     "InvalidSpotifyReferenceError",
+    "LibraryPlaylist",
+    "LibraryService",
+    "LikedTrack",
+    "LikedTrackEntry",
+    "NoPlayerDeviceError",
+    "Playback",
+    "PlayerError",
+    "PlayerService",
     "PlaylistDetails",
     "PlaylistItem",
+    "PlaylistService",
     "PlaylistTrack",
     "SearchAlbum",
     "SearchArtist",
     "SearchPlaylist",
     "SearchResults",
     "SearchTrack",
+    "SpotifyApiConnectionError",
     "SpotifyApiError",
+    "SpotifyApiLoginError",
     "SpotifyApiNotFoundError",
     "SpotifyApiRateLimitedError",
     "SpotifyApiResponseError",
     "SpotifyApiStatusError",
     "SpotifyApiWebPlayerError",
+    "SpotifyServices",
     "TrackAlbum",
     "TrackContributor",
     "TrackDetails",
     "UserReference",
+    "open_spotify_services",
 ]

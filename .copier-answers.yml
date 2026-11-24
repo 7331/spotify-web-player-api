@@ -1,8 +1,0 @@
-# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
-_commit: v0.3.0
-_src_path: gh:7331/python-backend-template
-include_postgres: false
-project_description: 'Spotify web player API client: frozen pydantic models and a
-    Typer CLI, no login for public data'
-project_slug: spotify-web-player-api
-root_package: spotify
