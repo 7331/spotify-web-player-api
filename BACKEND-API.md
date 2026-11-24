@@ -1,0 +1,191 @@
+# Backend API
+
+`backend/` is an async Python 3.15 client library for Spotify's web player API, on httpx and Pydantic, with a typer CLI and uv. Other apps import it. It is not a service: nothing listens, nothing is deployed, and nothing is stored. Each business domain is one package. Each external system has one thin layer. `AGENTS.md` lists what this repository dropped from the service template it was made from.
+
+Sources for the layout: [fastapi-best-practices](https://github.com/zhanymkanov/fastapi-best-practices), [Polar](https://github.com/polarsource/polar/tree/main/server/polar), and Cosmic Python's [service layer](https://www.cosmicpython.com/book/chapter_04_service_layer.html).
+
+## Directory tree
+
+```
+.
+  BACKEND-API.md                 this file
+  LICENSE                        GPL-3.0, the licence of the project this one derives from
+  .pre-commit-config.yaml        every gate, run by prek
+  .copier-answers.yml            read by `copier update`
+  .github/                       CI, the title check, Dependabot, issue forms, the `main` ruleset
+  backend/
+    pyproject.toml               dependencies, tool settings, import-linter contracts
+    semgrep/                     structural and naming rules ruff can't express, tests/ with a violation of each
+    ty_fixture/                  a violation of each ty rule set to error
+    vulture_whitelist.py         names only reached at runtime
+    tools/                       the gate scripts
+    spotify_web_player_api/
+      __init__.py                the public API: CatalogueService, the models it returns, the errors it raises
+      __main__.py cli.py         `python -m spotify_web_player_api`: the typer entry point
+      spotify/
+        catalogue/               public data: search, tracks, albums, artists, playlists, credits
+      infrastructure/
+        spotify_api/             the web player's token flow and its persisted GraphQL queries
+  e2e/                           end-to-end flows against live Spotify, run by hand
+```
+
+Packages under `infrastructure/` and `spotify/` are flat siblings, never nested, with no module beside them. A big domain splits into sibling packages. A domain's `cli.py` sits beside its `service.py`, so one feature lives in one folder.
+
+## Import direction
+
+```
+cli  →  spotify/<domain>  →  infrastructure/spotify_api
+```
+
+import-linter holds it: an entry point may import a domain, a domain may import the connection package, never the other way. Domains under `spotify/` import each other without cycles.
+
+A calling app imports from `spotify_web_player_api` only. A name that is missing there is added to `__init__.py`, not imported from a deeper module.
+
+## State
+
+The library keeps nothing on disk and reads no environment variable. It has no module-level state. An open `CatalogueService` holds, in memory:
+
+- one `httpx.AsyncClient` (HTTP/2, one connection pool);
+- one `WebPlayerSession`: the web player build (its version, the persisted query hashes, the secret its one-time passwords come from) and one anonymous access token with its client token.
+
+Closing the service drops both. Two services share nothing.
+
+## A domain package
+
+```
+spotify_web_player_api/spotify/<domain>/
+  types.py           what the service returns that is not already a wire model (frozen models)
+  enums.py           closed value sets
+  errors.py          the refusals callers need to tell apart
+  service.py         <Domain>Service: use cases, the only thing other code calls
+  cli.py             CLI commands for this domain
+```
+
+A file exists only when something runs, opens or raises through it. There is no catch-all `adapters.py`, `utils.py` or `helpers.py`. A file is named after what it implements: `<kind>.py` or `<feature>_<kind>.py`, which `tools/check_file_kinds.py` holds every domain and infrastructure package to.
+
+- The service holds the use cases and is the domain's public API. A big service splits by use case into `<feature>_service.py` files in the same domain, never into a new layer.
+- The service gets what it needs through its constructor, by keyword. It never reads module globals, so it runs the same in an app, a worker loop and a CLI command. The `open` classmethod builds it for the common case and closes what it opened.
+- A service returns typed models. A tuple or dict return is a missing model.
+- The service owns domain decisions: what counts as a reference to a track, how a list is paged. CLI commands parse input, call one service method and print the result or the error.
+- The service takes a share link, a `spotify:` URI or a bare identifier, and resolves it once, at its edge. Below the service everything is a URI.
+
+### Starting a new domain
+
+Signed-in features (a library, private playlists, the player) are new sibling domains, not new methods on `CatalogueService`.
+
+1. Pick its place in the import-linter `layers` contract. It may import only what sits below it.
+2. Create `spotify_web_player_api/spotify/<domain>/service.py`.
+3. Add `cli.py` when a command needs it, and add its typer app in `spotify_web_player_api/cli.py`.
+4. Export the service, its models and its errors from `spotify_web_player_api/__init__.py`.
+5. Once two domains share the connection, the code that opens it moves out of `CatalogueService.open` into a `lifespan/` package, as the template has it.
+
+## The connection package
+
+```
+spotify_web_player_api/infrastructure/spotify_api/
+  auth.py            the web player build, the anonymous token flow, WebPlayerAuthenticator
+  client.py          SpotifyApiClient: one method per persisted query, typed arguments, returns models
+  schemas.py         request and response bodies as Pydantic models, and parse_response
+  types.py           WebPlayerBuild, WebPlayerCredentials, WebPlayerSession
+  enums.py           SpotifyApiOperation: the persisted queries this client sends
+  errors.py          SpotifyApiError and the cases callers handle
+```
+
+- httpx is the one HTTP client. `SpotifyApiClient.open` opens one `httpx.AsyncClient` with default headers and an explicit `httpx.Timeout`.
+- The client method is the contract. It is named after Spotify's operation (`search_desktop` sends `searchDesktop`), maps statuses to exceptions and returns a model. Callers never see `httpx.Response` or raw dicts.
+- A response model flattens Spotify's nested GraphQL with `AliasPath`, so a caller reads `track.album.name`, not `track.albumOfTrack.name`. Wire names appear only in aliases. Response models ignore fields they do not name: Spotify adds fields weekly.
+- A resource that may be missing is a union discriminated on `__typename`. The missing member raises `SpotifyApiNotFoundError` from `get_found()`, so no caller checks a type.
+- Credentials live in the authenticator, never in a caller. One lock guards the session, so parallel callers open or renew it once. The token is renewed inside the first call that finds it within 60 seconds of expiry.
+- Recovery is bounded: a 401 (token refused) or a 412 (query hash refused) drops the session, opens a new one and resends once. A new session first tries the build it already holds and reloads the web player only when the token endpoint refuses it.
+- A query hash that is not in the main script is looked up once, by downloading the player's other script chunks, eight at a time.
+- Retries: `httpx.AsyncHTTPTransport(retries=2)` retries a failed connect ([transports](https://www.python-httpx.org/advanced/transports/)). Nothing else is retried. A 429 raises `SpotifyApiRateLimitedError` with `retry_after_seconds`, and the calling app decides whether to wait.
+- Tokens and the one-time password secret are `SecretStr`. They never appear in an error message.
+
+## Errors
+
+The library writes no logs. It raises, and the calling app logs.
+
+- Every error is a `SpotifyApiError` or a `CatalogueError`. A network failure leaves as httpx's own `httpx.TransportError`.
+- An error message is a fixed sentence. It never copies exception text or a response body. A value a caller needs travels as an attribute (`status_code`, `retry_after_seconds`).
+- `SpotifyApiResponseError` and `SpotifyApiWebPlayerError` mean Spotify changed its answers or its web player, and this package needs a fix. `AGENTS.md` says where to look.
+
+## CLI
+
+One entry point, `python -m spotify_web_player_api` (and `spotify-web-player-api` in `[project.scripts]`), built on typer. A domain's commands live in its `cli.py` and are added in `spotify_web_player_api/cli.py`. A command opens the service, calls one method and prints the result as JSON on stdout. A known error prints one line on stderr and exits 1.
+
+## Python and async
+
+Python 3.15 everywhere: `.python-version`, `requires-python`, ruff's `target-version` and ty, bumped together in one change.
+
+Every I/O path is `async`. Ruff's `ASYNC` rules catch blocking calls inside `async def`. "Banned" in this document means ruff's banned-api list (`[tool.ruff.lint.flake8-tidy-imports.banned-api]` in `backend/pyproject.toml`) refuses it.
+
+- Parallel calls go through `asyncio.TaskGroup`, which cancels the others when one fails. `asyncio.gather` is banned.
+- Deadlines wrap the whole operation in `async with asyncio.timeout(...)`. `asyncio.wait_for` is banned.
+- JSON goes through Pydantic's `model_validate_json`, `model_dump_json` and `TypeAdapter`. The standard library `json` is banned.
+- The library never starts an event loop: the calling app owns it. The CLI is the one async entry point and starts with `uvloop.run(...)`. `asyncio.run`, `asyncio.set_event_loop_policy` and `uvloop.install` are banned.
+- The library has no blocking work. `asyncio.to_thread` is banned and semgrep refuses `run_in_executor(None, ...)`.
+- `os.environ` and `os.getenv` are banned: a value a caller may change is a keyword argument of `open`.
+
+## Conventions
+
+- Exceptions propagate. Catch only a known error you can name. A raised error never copies exception text.
+- A parameter is optional only when the domain has no value for it.
+- Models we build go through keyword constructors, which ty checks. `model_validate_json` reads only data from outside (Spotify's answers), so nothing uses `from_attributes`. JSON is never parsed with `isinstance` checks.
+- No `model_copy(update=...)`, because neither ty nor Pydantic checks the update dict. No call-site `include=` or `exclude=` on output. A different shape is a different model.
+- No type dispatch on our own classes. The behaviour lives on the class as a method or property, or Pydantic's discriminator picks the class ([Replace Conditional with Polymorphism](https://refactoring.com/catalog/replaceConditionalWithPolymorphism.html)). `assert` is banned (ruff `S101`).
+- Grouped values are frozen Pydantic models (`ConfigDict(frozen=True)`). Dataclasses and NamedTuple bundles are banned. Inherit only for is-a types. Values that merely travel together are composed.
+- No underscore-private methods and no `@staticmethod`.
+- Everything is UTC: timezone-aware `datetime`.
+- No comments or docstrings, in Python and YAML (`tools/check_comments.py`). A name, a type or a smaller function says it. The three one-line exceptions are the reason on a linter suppression, the link to the upstream bug a workaround exists for, and the `@license` provenance line a third-party licence requires on an adapted file.
+- No hand-made decorators (`functools.wraps` is banned). The only decorators are the libraries' documented API: typer's `command`, `property`, `classmethod`, `asynccontextmanager`, Pydantic validators.
+- A change that introduces a pattern moves every caller in the same change.
+
+## Naming
+
+Code reads like a sentence at the call site: `await catalogue.list_playlist_items(reference, maximum_count=50)`.
+
+- A function takes at most one positional subject besides `self`. Everything after it is keyword-only (ruff `PLR0917` with `max-positional-args = 1`). Typer commands are the exception: typer reads positional parameters as the command's arguments.
+- Names are long form, whole words: `configuration`, not `cfg`, and `error`, not `e` (`semgrep/naming-rules.yaml`).
+- A name doesn't repeat the type: `tracks`, not `track_list`.
+- Functions are verb plus object and say what they return. `get_` returns one thing or raises, `find_` returns one thing or `None`, `list_` returns a list and `count_` an int. `tools/check_function_names.py` holds those four to their return types, and refuses a first word that is not in its `ALLOWED_VERBS`. A new verb joins that list in the same change. `fetch_`, `query_` and `search_` are there because a client method carries Spotify's operation name.
+- Wire models put the thing first and the role last. A request body ends in `Request` or `Variables`. A response ends in `Response` or `Data`, or names its part (`TrackDetails`, `Image`), never `View`.
+- Units go in the name when the type doesn't carry them: `timeout_seconds`, `duration_milliseconds`, `released_at`.
+- Constants are `UPPER_SNAKE_CASE`.
+- Closed sets are enums, never a `Literal` with two or more string values. A single-value `Literal` tags a member of a discriminated union.
+
+## Using the libraries fully
+
+Before writing a helper, check whether the library already does it.
+
+- Pydantic: `AliasPath` and `alias_generator=to_camel` for wire names, `SecretStr`, `ConfigDict(frozen=True)`, `TypeAdapter` for plain types, `model_validate_json` and `model_dump_json` at the boundaries, discriminated unions instead of type checks.
+- httpx: default headers, `httpx.Timeout`, `httpx.codes`, transport retries.
+- typer: `Annotated` arguments and options with their bounds in the type.
+- Standard library: `enum.StrEnum`, `datetime.UTC`, `asyncio.TaskGroup`, `hmac.digest`.
+
+## Gates
+
+The gates are the checks a change passes before it merges: format, lint, types, structure, dead code, dependencies, secrets and known vulnerabilities. `.pre-commit-config.yaml` is the list. Each hook's `name` says what it checks, so this document does not repeat it. [prek](https://github.com/j178/prek) runs them, with the tools locked in `backend/uv.lock` and `e2e/uv.lock` or pinned in the hook or its script.
+
+They run in two stages:
+
+- At commit, on the changed files: `ruff check --fix`, `ruff format`, a secret scan of the staged diff and the merge-conflict check, whose markers `copier update` leaves inline.
+- At push, on everything: every other hook. `uvx prek run --stage pre-push --all-files` runs this stage by hand, and `.github/workflows/ci.yml` runs the same command on every pull request and on `main` and reports one check, `Check`. Plain `uvx prek run --all-files` runs the commit stage only.
+
+A hook limited to `stages: [pre-commit]` never runs in CI, so a new hook keeps the default stages. The commit-msg hook holds a commit subject to the one pattern in `.github/workflows/pr-title.yml`, which the `Conventional title` check also reads.
+
+What the config does not say:
+
+- `uv.lock` is committed, and the hooks install with `--locked`. `prerelease = "explicit"`. `exclude-newer = "7 days"` keeps releases younger than a week out of the lock, so a bad upload has time to be caught ([uv resolution](https://docs.astral.sh/uv/concepts/resolution/)).
+- ruff runs with `select = ["ALL"]`, so dead code fails through `F401`, `F841` and `ARG`. The `ignore` list in `backend/pyproject.toml` is every rule that is off. Besides the bans named elsewhere here, banned-api refuses `typing.cast`, `typing.Any`, `logging`, `requests` and `aiohttp`.
+- No complexity gate (owner, 2026-11-06). At most one positional argument (`PLR0917`) stays on.
+- ty is pinned exactly because it is pre-1.0, with `respect-type-ignore-comments = false`.
+- Every semgrep rule has a violation in `semgrep/tests/known_bad.py`, and every ty rule set to `error` has one in `ty_fixture/known_bad.py`. The hooks fail when a rule finds nothing there, so a new rule adds its violation in the same change.
+- The semgrep hook also fails on a parse error, because semgrep otherwise skips a file it can't parse without a word.
+- The dead-code check counts a field of a `SpotifyApiRequest` or `SpotifyApiResponse` subclass as used, because serialization or a calling app reads it, and skips typer commands by decorator. Anything else that is only reached by name at runtime goes in `backend/vulture_whitelist.py`. Delete a whitelist line once the name is used.
+- `uv audit` checks every locked backend dependency against [OSV](https://osv.dev/) and needs the network. When a fix is younger than the 7-day `exclude-newer` cooldown, add an `exclude-newer-package` entry for that package in `backend/pyproject.toml`, run `uv lock --upgrade-package <name>`, and delete the entry once the cooldown has passed.
+
+## Verification
+
+No unit tests. Verification is running the real system: the gates above day to day, a command through the CLI, and the flows in `e2e/`, which call live Spotify through `CatalogueService`. A flow is one journey through the public API. It is due after a change to its journey's behaviour, to a response model or to the token flow. Flows run by hand, never as a CI or hook gate, because they depend on Spotify answering. `e2e/README.md` holds the rules for writing one.
+
+When work is split into steps, every step passes the gates. A step that changes behaviour runs the flows it touches, once. After the last step the same flows run once more, from the base of the work, so steps that pass alone are also checked together. When a flow fails, run it on the base before blaming the step: red there too means Spotify changed, not the step.
