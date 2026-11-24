@@ -14,7 +14,7 @@ to use the library and run its checks.
 - Arm auto-merge when you open the pull request: `gh pr merge --auto --squash`. GitHub squashes it once `Check` and
   `Conventional title` pass on a branch that is up to date with `main`. Never merge by hand, and never push past a
   red check.
-- Leave auto-merge off for a change to how the client gets its token (`infrastructure/spotify_api/auth.py`). The
+- Leave auto-merge off for a change to how the client gets its token (`infrastructure/spotify_api/authentication.py`). The
   owner reads those before they merge.
 - Run `uvx prek run --stage pre-push --all-files` before you push. The e2e flows run by hand when the change needs
   one.
@@ -27,15 +27,16 @@ ruleset. The ruleset goes last because it refuses a direct push to `main`.
 
 ## Deliberate differences from the template
 
-This is a client library other apps import, not a service. `BACKEND-API.md` describes it as it is; this list is what
-a `copier update` will try to bring back.
+This is a client library other apps import, not a service. It started from the template and does not follow it by
+tool: a rule the template gains is carried over by hand when it applies to a client. `BACKEND-API.md` describes the
+library as it is; this list is what it dropped or changed.
 
 - The importable package is `spotify_web_player_api`, not the template's `app`: a library installed into another
   project cannot own the name `app`. Every gate script, hook and contract names that package.
 - No FastAPI app, uvicorn, Docker image, compose file, deploy folder, OpenAPI document, middleware, error envelope or
   health route, and none of their hooks, CI jobs or Dependabot entries.
 - No `configuration.py`, pydantic-settings or environment variable. The two values a caller may change (language and
-  timeout) are keyword arguments of `CatalogueService.open`. An app that wants them from its environment reads them
+  timeout) are keyword arguments of `open_spotify_services`. An app that wants them from its environment reads them
   in its own `configuration.py`.
 - No logging and no structlog: the library raises typed errors and the calling app logs them. `logging` is on the
   banned-api list.
@@ -57,8 +58,9 @@ a `copier update` will try to bring back.
   guarded. `fetch`, `query`, `search`, `play`, `pause`, `resume` and `seek` joined `ALLOWED_VERBS`: the clients' methods carry
   Spotify's operation and command names.
 - The e2e flows call live Spotify through the library. There is no compose stack to start.
-- `BACKEND-API.md` is rewritten for a library. A `copier update` conflicts in it; keep this repository's text and
-  carry over only a rule that applies to a client.
+- `BACKEND-API.md` is rewritten for a library.
+- typer and uvloop are the optional `cli` extra, not dependencies: an app that imports the library does not install
+  a command-line framework or an event loop it did not choose. The `dev` group installs the extra.
 
 ## What was verified against Spotify
 
@@ -93,7 +95,7 @@ Live on 2026-11-24, with httpx over HTTP/2 and a desktop Chrome user agent. No b
   fields and the effect of `play`, `pause`, `resume`, `skip`, `seek` and volume are taken from the source project and
   unproven here. `e2e/player_flow.py` proves them once a device is playing.
 - A playlist item's data is a `Track` in every item seen so far. Any other `__typename` (an episode, a removed
-  track) parses as `PlaylistOtherItem` and its `track` is `None`; a `Track` that no longer matches the model fails
+  track) parses as `OtherItem` and its `track` is `None`; a `Track` that no longer matches the model fails
   loudly.
 
 ## Following the source project
@@ -102,4 +104,4 @@ Spotify changes this API without notice, and [Aran404/SpotAPI](https://github.co
 first. Nothing merges from there: this repository shares no history with it. To read its fix,
 `git remote add upstream https://github.com/Aran404/SpotAPI && git fetch upstream`, then
 `git log -p upstream/main -- spotapi/session.py spotapi/_protocol spotapi/query.py`, and port the change by hand into
-`infrastructure/spotify_api/auth.py` or `client.py`.
+`infrastructure/spotify_api/authentication.py` or `client.py`.

@@ -8,13 +8,15 @@ from pydantic import ValidationError
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
-from spotify_web_player_api.infrastructure.spotify_api.auth import WebPlayerAuthenticator, build_authorization_headers
+from spotify_web_player_api.infrastructure.spotify_api.authentication import (
+    WebPlayerAuthenticator,
+    build_authorization_headers,
+)
 from spotify_web_player_api.infrastructure.spotify_api.enums import PlayerCommandEndpoint
 from spotify_web_player_api.infrastructure.spotify_api.errors import SpotifyApiConnectionError
 from spotify_web_player_api.infrastructure.spotify_api.schemas import (
     MAXIMUM_DEVICE_VOLUME,
     ConnectCluster,
-    ConnectObserverRequest,
     DealerConnectionMessage,
     PlayCommandRequest,
     PlayerCommandEnvelopeRequest,
@@ -29,15 +31,15 @@ from spotify_web_player_api.infrastructure.spotify_api.schemas import (
 )
 from spotify_web_player_api.infrastructure.spotify_api.types import ConnectConnection
 
-DEALER_URL = "wss://dealer.spotify.com"
 CONNECT_STATE_URL = "https://spclient.wg.spotify.com/connect-state/v1"
-CONTROLLER_IDENTIFIER_BYTES = 20
-OBSERVER_IDENTIFIER_LENGTH = 32
-COMMAND_IDENTIFIER_BYTES = 16
+HIDDEN_OBSERVER_BODY = (
+    '{"member_type":"CONNECT_STATE","device":{"device_info":{"capabilities":'
+    '{"can_be_player":false,"hidden":true,"needs_full_player_state":true}}}}'
+)
 
 
 def build_command_logging() -> PlayerCommandLoggingRequest:
-    return PlayerCommandLoggingRequest(command_id=secrets.token_hex(COMMAND_IDENTIFIER_BYTES))
+    return PlayerCommandLoggingRequest(command_id=secrets.token_hex(16))
 
 
 class SpotifyConnectClient:
@@ -51,11 +53,11 @@ class SpotifyConnectClient:
     @asynccontextmanager
     async def open_connection(self) -> AsyncGenerator[ConnectConnection]:
         session = await self.authenticator.get_session(operation=None, needs_login=True)
-        controller_identifier = secrets.token_hex(CONTROLLER_IDENTIFIER_BYTES)
-        observer_url = f"{CONNECT_STATE_URL}/devices/hobs_{controller_identifier[:OBSERVER_IDENTIFIER_LENGTH]}"
+        controller_identifier = secrets.token_hex(20)
+        observer_url = f"{CONNECT_STATE_URL}/devices/hobs_{controller_identifier[:32]}"
         try:
             dealer = await connect(
-                f"{DEALER_URL}/?access_token={session.credentials.access_token.get_secret_value()}",
+                f"wss://dealer.spotify.com/?access_token={session.credentials.access_token.get_secret_value()}",
                 user_agent_header=self.http.headers["user-agent"],
                 open_timeout=self.timeout_seconds,
             )
@@ -70,7 +72,7 @@ class SpotifyConnectClient:
             cluster = parse_response(
                 await self.http.put(
                     observer_url,
-                    content=ConnectObserverRequest().model_dump_json(),
+                    content=HIDDEN_OBSERVER_BODY,
                     headers={
                         **build_authorization_headers(session),
                         "x-spotify-connection-id": greeting.connection_id,

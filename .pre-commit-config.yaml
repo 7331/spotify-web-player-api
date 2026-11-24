@@ -136,7 +136,7 @@ repos:
         language: system
         require_serial: true
         files: \.(py|sh|ya?ml)$
-        exclude: ^(\.copier-answers\.yml$|backend/semgrep/tests/|backend/ty_fixture/|backend/vulture_whitelist\.py$)
+        exclude: ^(backend/semgrep/tests/|backend/ty_fixture/|backend/vulture_whitelist\.py$)
       - id: gitleaks
         name: gitleaks (git history)
         entry: gitleaks git --redact --verbose --no-banner

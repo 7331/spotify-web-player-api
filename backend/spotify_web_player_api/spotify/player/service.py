@@ -16,10 +16,11 @@ def pick_device_id(cluster: ConnectCluster, *, device_id: str | None) -> str:
         return device_id
     if cluster.active_device_id is not None:
         return cluster.active_device_id
-    playable_device_ids = [device.device_id for device in cluster.devices.values() if device.can_play]
-    if len(playable_device_ids) != 1:
-        raise NoPlayerDeviceError("No device is playing; name one of the online devices")
-    return playable_device_ids[0]
+    try:
+        [only_playable_device_id] = (device.device_id for device in cluster.devices.values() if device.can_play)
+    except ValueError as error:
+        raise NoPlayerDeviceError("No device is playing; name one of the online devices") from error
+    return only_playable_device_id
 
 
 class PlayerService:

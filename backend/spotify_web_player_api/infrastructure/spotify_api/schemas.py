@@ -411,29 +411,29 @@ class PlaylistTrack(SpotifyApiResponse):
     artists: tuple[ArtistReference, ...] = Field(validation_alias=AliasPath("artists", "items"))
     album: AlbumReference = Field(validation_alias="albumOfTrack")
 
-    def find_track(self) -> PlaylistTrack | None:
+    def find_item(self) -> PlaylistTrack | None:
         return self
 
 
-class PlaylistOtherItem(SpotifyApiResponse):
+class OtherItem[ItemT](SpotifyApiResponse):
     model_config = ConfigDict(regex_engine="python-re")
 
-    typename: str = Field(validation_alias="__typename", pattern=r"^(?!Track$)")
+    typename: str = Field(validation_alias="__typename", pattern=r"^(?!(Track|Playlist)$)")
 
-    def find_track(self) -> PlaylistTrack | None:
+    def find_item(self) -> ItemT | None:
         return None
 
 
 class PlaylistItem(SpotifyApiResponse):
     uid: str
     added_at: datetime | None = Field(default=None, validation_alias=AliasPath("addedAt", "isoString"))
-    content: Annotated[PlaylistTrack | PlaylistOtherItem, Field(union_mode="left_to_right")] = Field(
+    content: Annotated[PlaylistTrack | OtherItem[PlaylistTrack], Field(union_mode="left_to_right")] = Field(
         validation_alias=AliasPath("itemV2", "data")
     )
 
     @property
     def track(self) -> PlaylistTrack | None:
-        return self.content.find_track()
+        return self.content.find_item()
 
 
 class PlaylistContents(FoundResource):
@@ -531,28 +531,19 @@ class LibraryPlaylist(SpotifyApiResponse):
     cover_images: tuple[Image, ...] = Field(default=(), validation_alias=AliasPath("images", "items", 0, "sources"))
     can_edit_items: bool = Field(validation_alias=AliasPath("currentUserCapabilities", "canEditItems"))
 
-    def find_playlist(self) -> LibraryPlaylist | None:
+    def find_item(self) -> LibraryPlaylist | None:
         return self
-
-
-class LibraryOtherItem(SpotifyApiResponse):
-    model_config = ConfigDict(regex_engine="python-re")
-
-    typename: str = Field(validation_alias="__typename", pattern=r"^(?!Playlist$)")
-
-    def find_playlist(self) -> LibraryPlaylist | None:
-        return None
 
 
 class LibraryEntry(SpotifyApiResponse):
     added_at: datetime = Field(validation_alias=AliasPath("addedAt", "isoString"))
-    content: Annotated[LibraryPlaylist | LibraryOtherItem, Field(union_mode="left_to_right")] = Field(
+    content: Annotated[LibraryPlaylist | OtherItem[LibraryPlaylist], Field(union_mode="left_to_right")] = Field(
         validation_alias=AliasPath("item", "data")
     )
 
     @property
     def playlist(self) -> LibraryPlaylist | None:
-        return self.content.find_playlist()
+        return self.content.find_item()
 
 
 class LibraryData(SpotifyApiResponse):
@@ -570,29 +561,20 @@ class LikedTrack(SpotifyApiResponse):
     artists: tuple[ArtistReference, ...] = Field(validation_alias=AliasPath("artists", "items"))
     album: AlbumReference = Field(validation_alias="albumOfTrack")
 
-    def find_track(self) -> LikedTrack | None:
+    def find_item(self) -> LikedTrack | None:
         return self
-
-
-class LikedOtherItem(SpotifyApiResponse):
-    model_config = ConfigDict(regex_engine="python-re")
-
-    typename: str = Field(validation_alias="__typename", pattern=r"^(?!Track$)")
-
-    def find_track(self) -> LikedTrack | None:
-        return None
 
 
 class LikedTrackEntry(SpotifyApiResponse):
     uri: str = Field(validation_alias=AliasPath("track", "_uri"))
     added_at: datetime = Field(validation_alias=AliasPath("addedAt", "isoString"))
-    content: Annotated[LikedTrack | LikedOtherItem, Field(union_mode="left_to_right")] = Field(
+    content: Annotated[LikedTrack | OtherItem[LikedTrack], Field(union_mode="left_to_right")] = Field(
         validation_alias=AliasPath("track", "data")
     )
 
     @property
     def track(self) -> LikedTrack | None:
-        return self.content.find_track()
+        return self.content.find_item()
 
 
 class FetchLibraryTracksData(SpotifyApiResponse):
@@ -636,21 +618,9 @@ class PlaylistAttributeValuesRequest(SpotifyApiRequest):
     description: str | None = None
 
 
-class PlaylistNewAttributesRequest(SpotifyApiRequest):
-    values: PlaylistAttributeValuesRequest
-
-
-class PlaylistAttributesUpdateRequest(SpotifyApiRequest):
-    new_attributes: PlaylistNewAttributesRequest
-
-
-class RootlistItemAttributesRequest(SpotifyApiRequest):
-    timestamp: str
-
-
 class RootlistItemRequest(SpotifyApiRequest):
     uri: str
-    attributes: RootlistItemAttributesRequest | None = None
+    attributes: dict[str, str] | None = None
 
 
 class RootlistAdditionRequest(SpotifyApiRequest):
@@ -665,7 +635,7 @@ class RootlistRemovalRequest(SpotifyApiRequest):
 
 class PlaylistOperationRequest(SpotifyApiRequest):
     kind: PlaylistOperationKind
-    update_list_attributes: PlaylistAttributesUpdateRequest | None = None
+    update_list_attributes: dict[str, dict[str, PlaylistAttributeValuesRequest]] | None = None
     addition: RootlistAdditionRequest | None = Field(default=None, alias="add")
     removal: RootlistRemovalRequest | None = Field(default=None, alias="rem")
 
@@ -674,17 +644,9 @@ class PlaylistCreationRequest(SpotifyApiRequest):
     operations: tuple[PlaylistOperationRequest, ...] = Field(alias="ops")
 
 
-class PlaylistDeltaSourceRequest(SpotifyApiRequest):
-    client: str = "WEBPLAYER"
-
-
-class PlaylistDeltaInformationRequest(SpotifyApiRequest):
-    source: PlaylistDeltaSourceRequest = PlaylistDeltaSourceRequest()
-
-
 class PlaylistDeltaRequest(SpotifyApiRequest):
     operations: tuple[PlaylistOperationRequest, ...] = Field(alias="ops")
-    information: PlaylistDeltaInformationRequest = Field(default=PlaylistDeltaInformationRequest(), alias="info")
+    information: dict[str, dict[str, str]] = Field(default={"source": {"client": "WEBPLAYER"}}, alias="info")
 
 
 class PlaylistChangesRequest(SpotifyApiRequest):
@@ -707,27 +669,6 @@ class ConnectResponse(SpotifyApiResponse):
     model_config = ConfigDict(alias_generator=None)
 
 
-class ConnectCapabilitiesRequest(ConnectRequest):
-    can_be_player: bool = False
-    hidden: bool = True
-    needs_full_player_state: bool = True
-
-
-class ConnectDeviceInformationRequest(ConnectRequest):
-    capabilities: ConnectCapabilitiesRequest = ConnectCapabilitiesRequest()
-
-
-class ConnectDeviceRequest(ConnectRequest):
-    device_information: ConnectDeviceInformationRequest = Field(
-        default=ConnectDeviceInformationRequest(), alias="device_info"
-    )
-
-
-class ConnectObserverRequest(ConnectRequest):
-    member_type: str = "CONNECT_STATE"
-    device: ConnectDeviceRequest = ConnectDeviceRequest()
-
-
 class PlayerCommandLoggingRequest(ConnectRequest):
     page_instance_ids: tuple[str, ...] = ()
     interaction_ids: tuple[str, ...] = ()
@@ -745,20 +686,10 @@ class PlayerContextRequest(ConnectRequest):
     metadata: dict[str, str] = {}
 
 
-class PlayOriginRequest(ConnectRequest):
-    feature_identifier: str = "harmony"
-    referrer_identifier: str = "your_library"
-
-
-class PlayOptionsRequest(ConnectRequest):
-    initially_paused: bool = False
-    seek_to: int = 0
-
-
 class PlayCommandRequest(PlayerCommandRequest):
     context: PlayerContextRequest
-    play_origin: PlayOriginRequest = PlayOriginRequest()
-    options: PlayOptionsRequest = PlayOptionsRequest()
+    play_origin: dict[str, str] = {"feature_identifier": "harmony", "referrer_identifier": "your_library"}
+    options: dict[str, bool | int] = {"initially_paused": False, "seek_to": 0}
 
 
 class SeekCommandRequest(PlayerCommandRequest):

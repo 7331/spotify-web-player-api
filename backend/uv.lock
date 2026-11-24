@@ -367,9 +367,13 @@ source = { editable = "." }
 dependencies = [
     { name = "httpx", extra = ["http2"] },
     { name = "pydantic" },
+    { name = "websockets" },
+]
+
+[package.optional-dependencies]
+cli = [
     { name = "typer" },
     { name = "uvloop" },
-    { name = "websockets" },
 ]
 
 [package.dev-dependencies]
@@ -377,6 +381,7 @@ dev = [
     { name = "deptry" },
     { name = "import-linter" },
     { name = "ruff" },
+    { name = "spotify-web-player-api", extra = ["cli"] },
     { name = "ty" },
     { name = "vulture" },
 ]
@@ -385,16 +390,18 @@ dev = [
 requires-dist = [
     { name = "httpx", extras = ["http2"], specifier = ">=0.28.1" },
     { name = "pydantic", specifier = ">=2.14.2" },
-    { name = "typer", specifier = ">=0.27.3" },
-    { name = "uvloop", specifier = ">=0.23.0" },
+    { name = "typer", marker = "extra == 'cli'", specifier = ">=0.27.3" },
+    { name = "uvloop", marker = "extra == 'cli'", specifier = ">=0.23.0" },
     { name = "websockets", specifier = ">=15.0" },
 ]
+provides-extras = ["cli"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "deptry", specifier = ">=0.25.1" },
     { name = "import-linter", specifier = ">=2.15" },
     { name = "ruff", specifier = ">=0.17.3" },
+    { name = "spotify-web-player-api", extras = ["cli"] },
     { name = "ty", specifier = "==0.0.96" },
     { name = "vulture", specifier = ">=2.16" },
 ]

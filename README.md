@@ -5,7 +5,7 @@ public playlists and track credits need no login, developer app or API key. One 
 playlist editing and remote control of your Spotify devices.
 
 Derived from [Aran404/SpotAPI](https://github.com/Aran404/SpotAPI) at commit `a227b2d` and rewritten on
-[python-backend-template](https://github.com/7331/python-backend-template). Licensed GPL-3.0-only, like its source.
+the rules of [python-backend-template](https://github.com/7331/python-backend-template). Licensed GPL-3.0-only, like its source.
 `BACKEND-API.md` holds the rules the code follows, and `AGENTS.md` the rules for agents and pull requests.
 
 ## Use it in an app
@@ -104,6 +104,9 @@ expiry. A player call opens a websocket, reads the devices, sends its command an
 
 ## Command line
 
+The library needs only httpx, pydantic and websockets. The command line is the `cli` extra
+(`spotify-web-player-api[cli]`), which adds typer and uvloop; this repository's own environment installs it.
+
 ```sh
 cd backend
 uv run spotify-web-player-api search "daft punk" --limit 3
@@ -135,13 +138,3 @@ uvx prek run --stage pre-push --all-files
 CI runs the same command, on `ubuntu-latest` unless the repository variable `CI_RUNNER` names other runner labels as
 JSON. The e2e flows in `e2e/` run by hand against live Spotify when a change needs one.
 
-## Update from the template
-
-```sh
-uvx copier update --trust
-```
-
-The tree must be clean. It never overwrites this file or `AGENTS.md`. Each
-[release](https://github.com/7331/python-backend-template/releases) lists the steps an update needs by hand.
-`AGENTS.md` lists what this client dropped from the template, so an update that brings one of those files back is
-deleted again in the same change.

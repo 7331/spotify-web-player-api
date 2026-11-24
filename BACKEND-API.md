@@ -11,7 +11,6 @@ Sources for the layout: [fastapi-best-practices](https://github.com/zhanymkanov/
   BACKEND-API.md                 this file
   LICENSE                        GPL-3.0, the licence of the project this one derives from
   .pre-commit-config.yaml        every gate, run by prek
-  .copier-answers.yml            read by `copier update`
   .github/                       CI, the title check, Dependabot, issue forms, the `main` ruleset
   backend/
     pyproject.toml               dependencies, tool settings, import-linter contracts
@@ -88,7 +87,7 @@ A new feature area is a new sibling domain, not new methods on an existing servi
 
 ```
 spotify_web_player_api/infrastructure/spotify_api/
-  auth.py            the web player build, the anonymous token flow, WebPlayerAuthenticator
+  authentication.py  the web player build, the anonymous token flow, WebPlayerAuthenticator
   client.py          SpotifyApiClient: one method per persisted query and playlist change, typed arguments, returns models
   connect_client.py  SpotifyConnectClient: the player's websocket, device list and commands
   schemas.py         request and response bodies as Pydantic models, and parse_response
@@ -148,6 +147,10 @@ Every I/O path is `async`. Ruff's `ASYNC` rules catch blocking calls inside `asy
 - No comments or docstrings, in Python and YAML (`tools/check_comments.py`). A name, a type or a smaller function says it. The three one-line exceptions are the reason on a linter suppression, the link to the upstream bug a workaround exists for, and the `@license` provenance line a third-party licence requires on an adapted file.
 - No hand-made decorators (`functools.wraps` is banned). The only decorators are the libraries' documented API: typer's `command`, `property`, `classmethod`, `asynccontextmanager`, Pydantic validators.
 - A change that introduces a pattern moves every caller in the same change.
+- Fail fast. Code that needs a value raises a typed error at the first line that can tell it is missing or wrong. No silent fallback: no `return []`, `return None` or skipped response that makes a broken answer from Spotify look like an empty one. `find_` is the one shape that returns `None`, and it says so in its name.
+- No redundant checks and no guessing. Nothing tests what the type, the model or the next line already guarantees, and nothing counts a list before unpacking it: a pattern or a model asks for the exact shape and raises when it is not there.
+- A value assigned only to be tested is a walrus: `if (loader := CHUNK_LOADER.search(script)) is None: raise ...`. Skip it when the line stops fitting.
+- A request body with no varying value is a constant, not a model (`HIDDEN_OBSERVER_BODY`). A fixed nested part of a body that does vary is a typed `dict` default on the one model, not a chain of one-field models.
 
 ## Naming
 
@@ -177,7 +180,7 @@ The gates are the checks a change passes before it merges: format, lint, types, 
 
 They run in two stages:
 
-- At commit, on the changed files: `ruff check --fix`, `ruff format`, a secret scan of the staged diff and the merge-conflict check, whose markers `copier update` leaves inline.
+- At commit, on the changed files: `ruff check --fix`, `ruff format`, a secret scan of the staged diff and the merge-conflict check.
 - At push, on everything: every other hook. `uvx prek run --stage pre-push --all-files` runs this stage by hand, and `.github/workflows/ci.yml` runs the same command on every pull request and on `main` and reports one check, `Check`. Plain `uvx prek run --all-files` runs the commit stage only.
 
 A hook limited to `stages: [pre-commit]` never runs in CI, so a new hook keeps the default stages. The commit-msg hook holds a commit subject to the one pattern in `.github/workflows/pr-title.yml`, which the `Conventional title` check also reads.
