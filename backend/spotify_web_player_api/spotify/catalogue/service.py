@@ -2,6 +2,7 @@ from collections.abc import Awaitable, Callable
 import re
 
 from spotify_web_player_api.infrastructure.spotify_api.client import SpotifyApiClient
+from spotify_web_player_api.infrastructure.spotify_api.errors import SpotifyApiResponseError
 from spotify_web_player_api.infrastructure.spotify_api.schemas import (
     AlbumDetails,
     AlbumTrack,
@@ -49,8 +50,12 @@ async def collect_pages[ItemT](
         page = await fetch_page(len(items))
         items.extend(page.items)
         wanted_count = page.total_count if maximum_count is None else min(maximum_count, page.total_count)
-        if not page.items or len(items) >= wanted_count:
+        if len(items) >= wanted_count:
             return items[:wanted_count]
+        if not page.items:
+            raise SpotifyApiResponseError(
+                f"Spotify stopped paging at {len(items)} of {page.total_count} items; the list is incomplete"
+            )
 
 
 class CatalogueService:
