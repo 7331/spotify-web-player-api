@@ -1,11 +1,11 @@
 rules:
-  - id: no-staticmethod
+  - id: runtime-checkable-needs-runtime-consumer
     languages: [python]
     severity: ERROR
-    message: A @staticmethod is a module-level function wearing a class as a namespace. Move it out of the class.
+    message: Protocols stay static unless an evidenced isinstance or issubclass consumer requires runtime checks.
     pattern: |
-      @staticmethod
-      def $F(...): ...
+      @runtime_checkable
+      class $C(...): ...
 
   - id: no-underscore-private-methods
     languages: [python]
@@ -131,3 +131,137 @@ rules:
       Run blocking work on a named executor. run_in_executor(None, ...) uses the default
       executor, which also serves the loop's DNS lookups, so one slow call stalls name resolution.
     pattern: $LOOP.run_in_executor(None, ...)
+
+  - id: undo-on-failure-is-except-base-exception
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Undo on failure has one spelling: `try: <body> except BaseException: <undo>; raise`, inline. Not a flag set
+      at the end of the try and read in `finally`, not an `__aexit__` that acts only when an exception is present,
+      and not `except Exception`, which skips the undo when the task is cancelled. An undo that awaits and must
+      finish even if the task is cancelled again is awaited through asyncio.shield.
+    pattern-either:
+      - pattern: |
+          try:
+              ...
+              $FLAG = True
+          finally:
+              if not $FLAG:
+                  ...
+      - pattern: |
+          try:
+              ...
+              $FLAG = True
+          finally:
+              if not $FLAG and $CONDITION:
+                  ...
+      - pattern: |
+          def __aexit__($SELF, $TYPE, $EXCEPTION, $TRACEBACK):
+              if $EXCEPTION is not None:
+                  ...
+      - pattern: |
+          def __exit__($SELF, $TYPE, $EXCEPTION, $TRACEBACK):
+              if $EXCEPTION is not None:
+                  ...
+      - pattern: |
+          def __aexit__($SELF, $TYPE, $EXCEPTION, $TRACEBACK):
+              if $TYPE is not None:
+                  ...
+      - pattern: |
+          def __exit__($SELF, $TYPE, $EXCEPTION, $TRACEBACK):
+              if $TYPE is not None:
+                  ...
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  try:
+                      ...
+                  except Exception:
+                      ...
+                      $UNDO(...)
+                      raise
+              - pattern: |
+                  try:
+                      ...
+                  except Exception:
+                      ...
+                      await $UNDO(...)
+                      raise
+              - pattern: |
+                  try:
+                      ...
+                  except Exception as $ERROR:
+                      ...
+                      $UNDO(...)
+                      raise
+              - pattern: |
+                  try:
+                      ...
+                  except Exception as $ERROR:
+                      ...
+                      await $UNDO(...)
+                      raise
+          - pattern-not: |
+              try:
+                  ...
+              except Exception as $ERROR:
+                  ...
+                  if $CONDITION:
+                      ...
+                  raise
+          - pattern-not: |
+              try:
+                  ...
+              except Exception as $ERROR:
+                  ...
+                  $ERROR.add_note(...)
+                  raise
+
+  - id: get-and-require-never-swallow-a-failure
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A `get_` or `require_` returns its value or raises; `find_` is the nullable read. Catching an error and
+      answering None, an empty collection, or nothing at all turns a failure into a silent miss the caller cannot
+      tell from a real one. Let it raise, raise a named error from it, or rename the read `find_` when absence is
+      a legitimate result.
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              def $FUNCTION(...):
+                ...
+          - pattern-inside: |
+              async def $FUNCTION(...):
+                ...
+      - metavariable-regex:
+          metavariable: $FUNCTION
+          regex: ^(get|require)_
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try:
+                        ...
+                      except $ERROR:
+                        return $EMPTY
+                  - pattern: |
+                      try:
+                        ...
+                      except $ERROR as $NAME:
+                        return $EMPTY
+              - metavariable-regex:
+                  metavariable: $EMPTY
+                  regex: ^(None|\[\]|\{\}|\(\)|set\(\)|frozenset\(\)|""|'')$
+          - pattern: |
+              try:
+                ...
+              except $ERROR:
+                return
+          - pattern: |
+              try:
+                ...
+              except $ERROR:
+                pass
+          - pattern: |
+              with contextlib.suppress(...):
+                ...

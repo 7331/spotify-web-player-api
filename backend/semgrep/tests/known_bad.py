@@ -1,17 +1,56 @@
 import asyncio
-from typing import Literal
+from contextlib import suppress
+from typing import Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict
 
 from spotify_web_player_api.infrastructure.spotify_api.schemas import Image
 
 
+@runtime_checkable
+class ChecksAtRuntime(Protocol):
+    value: int
+
+
 class BuildsNothing:
-    @staticmethod
-    def build_nothing() -> None:
+    def _read_privately(self) -> None:
         return None
 
-    def _read_privately(self) -> None:
+
+class UndoesOnlyOnAnException:
+    async def __aexit__(self, exception_type, exception, traceback) -> None:
+        if exception is not None:
+            await self.undo()
+
+
+async def undo_through_a_flag(claims, key) -> None:
+    released = False
+    try:
+        await claims.write(key)
+        released = True
+    finally:
+        if not released:
+            await claims.release(key)
+
+
+async def undo_without_cancellation(claims, key) -> None:
+    try:
+        await claims.write(key)
+    except Exception:
+        await claims.release(key)
+        raise
+
+
+def get_swallowed_text(path) -> str:
+    with suppress(OSError):
+        return path.read_text()
+    return ""
+
+
+def require_swallowed_text(path) -> str | None:
+    try:
+        return path.read_text()
+    except OSError:
         return None
 
 
@@ -38,10 +77,10 @@ async def run_on_the_default_executor() -> None:
     await asyncio.get_running_loop().run_in_executor(None, copy_exception_text)
 
 
-def name_an_abbreviation(req: object, *, cfg: object) -> None:
+def name_an_abbreviation(req: object, *, cfg: object, auth: object) -> None:
     msg = "abbreviated"
     for i in range(3):
-        msg = f"{msg}{i}{req}{cfg}"
+        msg = f"{msg}{i}{req}{cfg}{auth}"
     try:
         copy_exception_text(ValueError(msg))
     except ValueError as e:

@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Final
 
 from pydantic import TypeAdapter
 import typer
@@ -13,13 +13,13 @@ from spotify_web_player_api.infrastructure.spotify_api.schemas import (
     TrackDetails,
 )
 from spotify_web_player_api.lifespan.command import render_use_case
-from spotify_web_player_api.spotify.catalogue.types import SearchResults
+from spotify_web_player_api.spotify.catalogue.schemas import SearchResults
 
-catalogue_command_line = typer.Typer(no_args_is_help=True, add_completion=False)
+catalogue_command_line: Final = typer.Typer(no_args_is_help=True, add_completion=False)
 
 
 @catalogue_command_line.command("search")
-def render_search(
+def run_search_command(
     context: typer.Context,
     query: Annotated[str, typer.Argument()],
     limit: Annotated[int, typer.Option(min=1, max=50)] = 10,
@@ -32,7 +32,7 @@ def render_search(
 
 
 @catalogue_command_line.command("track")
-def render_track(context: typer.Context, reference: Annotated[str, typer.Argument()]) -> None:
+def run_track_command(context: typer.Context, reference: Annotated[str, typer.Argument()]) -> None:
     render_use_case(
         context,
         use_case=lambda spotify: spotify.catalogue.get_track(reference),
@@ -41,7 +41,7 @@ def render_track(context: typer.Context, reference: Annotated[str, typer.Argumen
 
 
 @catalogue_command_line.command("track-credits")
-def render_track_credits(context: typer.Context, reference: Annotated[str, typer.Argument()]) -> None:
+def run_track_credits_command(context: typer.Context, reference: Annotated[str, typer.Argument()]) -> None:
     render_use_case(
         context,
         use_case=lambda spotify: spotify.catalogue.list_track_credits(reference),
@@ -50,7 +50,7 @@ def render_track_credits(context: typer.Context, reference: Annotated[str, typer
 
 
 @catalogue_command_line.command("album")
-def render_album(context: typer.Context, reference: Annotated[str, typer.Argument()]) -> None:
+def run_album_command(context: typer.Context, reference: Annotated[str, typer.Argument()]) -> None:
     render_use_case(
         context,
         use_case=lambda spotify: spotify.catalogue.get_album(reference),
@@ -59,7 +59,7 @@ def render_album(context: typer.Context, reference: Annotated[str, typer.Argumen
 
 
 @catalogue_command_line.command("album-tracks")
-def render_album_tracks(context: typer.Context, reference: Annotated[str, typer.Argument()]) -> None:
+def run_album_tracks_command(context: typer.Context, reference: Annotated[str, typer.Argument()]) -> None:
     render_use_case(
         context,
         use_case=lambda spotify: spotify.catalogue.list_album_tracks(reference),
@@ -68,7 +68,7 @@ def render_album_tracks(context: typer.Context, reference: Annotated[str, typer.
 
 
 @catalogue_command_line.command("artist")
-def render_artist(context: typer.Context, reference: Annotated[str, typer.Argument()]) -> None:
+def run_artist_command(context: typer.Context, reference: Annotated[str, typer.Argument()]) -> None:
     render_use_case(
         context,
         use_case=lambda spotify: spotify.catalogue.get_artist(reference),
@@ -77,7 +77,7 @@ def render_artist(context: typer.Context, reference: Annotated[str, typer.Argume
 
 
 @catalogue_command_line.command("playlist")
-def render_playlist(context: typer.Context, reference: Annotated[str, typer.Argument()]) -> None:
+def run_playlist_command(context: typer.Context, reference: Annotated[str, typer.Argument()]) -> None:
     render_use_case(
         context,
         use_case=lambda spotify: spotify.catalogue.get_playlist(reference),
@@ -86,7 +86,7 @@ def render_playlist(context: typer.Context, reference: Annotated[str, typer.Argu
 
 
 @catalogue_command_line.command("playlist-items")
-def render_playlist_items(
+def run_playlist_items_command(
     context: typer.Context,
     reference: Annotated[str, typer.Argument()],
     maximum_count: Annotated[int | None, typer.Option(min=1)] = None,

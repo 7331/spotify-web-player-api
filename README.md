@@ -5,7 +5,8 @@ public playlists and track credits need no login, developer app or API key. One 
 playlist editing and remote control of your Spotify devices.
 
 Derived from [Aran404/SpotAPI](https://github.com/Aran404/SpotAPI) at commit `a227b2d` and rewritten on
-the rules of [python-backend-template](https://github.com/7331/python-backend-template). Licensed GPL-3.0-only, like its source.
+the rules of [python-backend-template](https://github.com/7331/python-backend-template) and of Portal's backend.
+Licensed GPL-3.0-only, like its source.
 `BACKEND-API.md` holds the rules the code follows, and `AGENTS.md` the rules for agents and pull requests.
 
 ## Use it in an app
@@ -89,8 +90,8 @@ Errors:
 - `SpotifyApiStatusError`, `SpotifyApiResponseError`, `SpotifyApiWebPlayerError`: Spotify answered with another error
   status, with a body the models no longer match, or with a web player page the client can no longer read. The last
   two mean Spotify changed something and this package needs a fix.
-- All of them are `SpotifyApiError`, `CatalogueError` or `PlayerError`. A network failure leaves as httpx's own
-  `httpx.TransportError`.
+- All of them are `SpotifyApiError`, so one `except SpotifyApiError` catches the library. A network failure leaves
+  as httpx's own `httpx.TransportError`.
 
 ## What it keeps
 

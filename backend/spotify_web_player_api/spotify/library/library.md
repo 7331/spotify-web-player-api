@@ -1,0 +1,3 @@
+The library is what a signed-in account has saved: its profile, the playlists it owns or follows, and its liked tracks. Every method here needs the session cookie, and a call without one raises `SpotifyApiLoginError` before any request. `list_playlists` asks Spotify's library for playlists only and skips an entry of another kind, so a folder never appears in the answer. `can_edit_items` on a playlist tells the account's own playlists from the ones it follows.
+
+Liking and unliking take any number of track references and send them in one request. Spotify applies the change before it answers, but its reads can lag the write by a few seconds, so `has_liked_track` asked straight after may still answer the old state.

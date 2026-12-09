@@ -65,7 +65,7 @@ repos:
         pass_filenames: false
         files: ^backend/(pyproject\.toml|uv\.lock|ty_fixture/|tools/check_type_rule_fixture\.py)$
       - id: backend-house-rules
-        name: semgrep house rules
+        name: semgrep house rules, and every rule and every ruff banned-api entry fires on its known-bad fixture
         entry: uv run --directory backend python tools/run_house_rules.py
         language: system
         pass_filenames: false
@@ -89,17 +89,29 @@ repos:
         pass_filenames: false
         files: ^backend/
       - id: backend-function-names
-        name: function names start with a listed verb and return what the verb says
+        name: function names start with a listed verb, return what the verb says, and a CLI command is run_<command>_command
         entry: uv run --directory backend python tools/check_function_names.py
         language: system
         pass_filenames: false
         files: ^backend/.*\.py$
       - id: backend-file-kinds
-        name: domain and infrastructure files are of a listed kind
+        name: packages stay flat, hold only listed file kinds, no empty module, and one <folder>.md each
         entry: uv run --directory backend python tools/check_file_kinds.py
         language: system
         pass_filenames: false
         files: ^backend/(spotify_web_player_api/|tools/check_file_kinds\.py$)
+      - id: backend-service-returns
+        name: no service or client returns a fixed-length tuple or a dict
+        entry: uv run --directory backend python tools/check_service_returns.py
+        language: system
+        pass_filenames: false
+        files: ^backend/(spotify_web_player_api/|tools/check_service_returns\.py$)
+      - id: backend-clock-reads
+        name: no schemas module reads the process clock
+        entry: uv run --directory backend python tools/check_clock_reads.py
+        language: system
+        pass_filenames: false
+        files: ^backend/(spotify_web_player_api/|tools/check_clock_reads\.py$)
       - id: backend-audit
         name: uv audit (backend, known vulnerabilities)
         entry: uv audit --locked --project backend
@@ -137,6 +149,18 @@ repos:
         require_serial: true
         files: \.(py|sh|ya?ml)$
         exclude: ^(backend/semgrep/tests/|backend/ty_fixture/|backend/vulture_whitelist\.py$)
+      - id: docs-unicode-punctuation
+        name: no Unicode dash or ellipsis in any Markdown file
+        entry: '—|–|…'
+        language: pygrep
+        files: \.md$
+        types: [text]
+      - id: docs-stock-phrases
+        name: no blocked stock phrases in any Markdown file
+        entry: '(?i)source of truth|under the hood|it is worth noting|\bdelve(d|s)?\b|\bleverage(d|s)?\b|\bseamless(ly)?\b'
+        language: pygrep
+        files: \.md$
+        types: [text]
       - id: gitleaks
         name: gitleaks (git history)
         entry: gitleaks git --redact --verbose --no-banner

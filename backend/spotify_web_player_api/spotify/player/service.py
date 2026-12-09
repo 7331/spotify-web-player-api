@@ -1,31 +1,37 @@
 from collections.abc import Awaitable, Callable
 
-from spotify_web_player_api.infrastructure.spotify_api.connect_client import SpotifyConnectClient
-from spotify_web_player_api.infrastructure.spotify_api.enums import PlayerCommandEndpoint
-from spotify_web_player_api.infrastructure.spotify_api.schemas import ConnectCluster, ConnectDevice
-from spotify_web_player_api.infrastructure.spotify_api.types import ConnectConnection
-from spotify_web_player_api.spotify.catalogue.service import resolve_playable_uri
-from spotify_web_player_api.spotify.player.errors import NoPlayerDeviceError
-from spotify_web_player_api.spotify.player.types import Playback
+from spotify_web_player_api.infrastructure.spotify_api.connect_client import ConnectConnection, SpotifyConnectClient
+from spotify_web_player_api.infrastructure.spotify_api.schemas import (
+    ConnectCluster,
+    ConnectDevice,
+    PlayerCommandEndpoint,
+    SpotifyApiError,
+)
+from spotify_web_player_api.spotify.catalogue.service import CatalogueService
+from spotify_web_player_api.spotify.player.schemas import Playback
 
 
-def pick_device_id(cluster: ConnectCluster, *, device_id: str | None) -> str:
-    if device_id is not None:
-        if device_id not in cluster.devices:
-            raise NoPlayerDeviceError("No device with this identifier is online")
-        return device_id
-    if cluster.active_device_id is not None:
-        return cluster.active_device_id
-    try:
-        [only_playable_device_id] = (device.device_id for device in cluster.devices.values() if device.can_play)
-    except ValueError as error:
-        raise NoPlayerDeviceError("No device is playing; name one of the online devices") from error
-    return only_playable_device_id
+class NoPlayerDeviceError(SpotifyApiError):
+    pass
 
 
 class PlayerService:
     def __init__(self, *, spotify_connect: SpotifyConnectClient) -> None:
         self.spotify_connect = spotify_connect
+
+    @staticmethod
+    def pick_device_id(cluster: ConnectCluster, *, device_id: str | None) -> str:
+        if device_id is not None:
+            if device_id not in cluster.devices:
+                raise NoPlayerDeviceError("No device with this identifier is online")
+            return device_id
+        if cluster.active_device_id is not None:
+            return cluster.active_device_id
+        try:
+            [only_playable_device_id] = (device.device_id for device in cluster.devices.values() if device.can_play)
+        except ValueError as error:
+            raise NoPlayerDeviceError("No device is playing; name one of the online devices") from error
+        return only_playable_device_id
 
     async def list_devices(self) -> list[ConnectDevice]:
         async with self.spotify_connect.open_connection() as connection:
@@ -43,7 +49,7 @@ class PlayerService:
         self, send: Callable[[ConnectConnection, str], Awaitable[None]], *, device_id: str | None
     ) -> None:
         async with self.spotify_connect.open_connection() as connection:
-            await send(connection, pick_device_id(connection.cluster, device_id=device_id))
+            await send(connection, self.pick_device_id(connection.cluster, device_id=device_id))
 
     async def send_simple_command(self, endpoint: PlayerCommandEndpoint, *, device_id: str | None) -> None:
         await self.send_to_device(
@@ -54,7 +60,7 @@ class PlayerService:
         )
 
     async def play(self, reference: str, *, device_id: str | None = None) -> None:
-        context_uri = resolve_playable_uri(reference)
+        context_uri = CatalogueService.resolve_playable_uri(reference)
         await self.send_to_device(
             lambda connection, target_device_id: self.spotify_connect.play(
                 context_uri, connection=connection, device_id=target_device_id

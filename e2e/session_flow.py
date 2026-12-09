@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 from pydantic import SecretStr
 from spotify_web_player_api import CatalogueService, open_spotify_services
-from spotify_web_player_api.infrastructure.spotify_api.types import (
+from spotify_web_player_api.infrastructure.spotify_api.authentication import (
     WebPlayerBuild,
     WebPlayerCredentials,
     WebPlayerSession,
