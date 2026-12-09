@@ -11,6 +11,7 @@ from spotify_web_player_api.infrastructure.spotify_api.schemas import (
     PlaylistDetails,
     PlaylistItem,
     SpotifyApiError,
+    SpotifyApiResponseError,
     TrackContributor,
     TrackDetails,
 )
@@ -60,8 +61,12 @@ class CatalogueService:
             page = await fetch_page(len(items))
             items.extend(page.items)
             wanted_count = page.total_count if maximum_count is None else min(maximum_count, page.total_count)
-            if not page.items or len(items) >= wanted_count:
+            if len(items) >= wanted_count:
                 return items[:wanted_count]
+            if not page.items:
+                raise SpotifyApiResponseError(
+                    f"Spotify stopped paging at {len(items)} of {page.total_count} items; the list is incomplete"
+                )
 
     async def search(self, query: str, *, limit: int = 10) -> SearchResults:
         data = await self.spotify_api.search_desktop(query, offset=0, limit=limit)
