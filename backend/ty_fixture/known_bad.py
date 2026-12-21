@@ -45,3 +45,7 @@ class PossiblyIncomplete:
 
 def read_possibly_missing_attribute() -> int:
     return PossiblyIncomplete.attribute + possibly_missing_name
+
+
+def read_number_under_a_needless_ignore() -> int:
+    return 1  # ty: ignore[invalid-return-type]

@@ -9,8 +9,8 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "ruff>=0.17.3",
-    "ty==0.0.105",
+    "ruff>=0.17.6",
+    "ty==0.0.109",
 ]
 
 [tool.uv]

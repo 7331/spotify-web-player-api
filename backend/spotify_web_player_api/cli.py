@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Final
 
 import typer
 
@@ -9,7 +9,7 @@ from spotify_web_player_api.spotify.library.cli import library_command_line
 from spotify_web_player_api.spotify.player.cli import player_command_line
 from spotify_web_player_api.spotify.playlists.cli import playlists_command_line
 
-command_line = typer.Typer(
+command_line: Final = typer.Typer(
     no_args_is_help=True,
     add_completion=False,
     help="Spotify web player API client: frozen pydantic models and a Typer CLI, no login for public data",

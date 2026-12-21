@@ -4,9 +4,10 @@ An async Python 3.15 client for Spotify's web player API, as frozen pydantic mod
 public playlists and track credits need no login, developer app or API key. One browser cookie adds your library,
 playlist editing and remote control of your Spotify devices.
 
-Derived from [Aran404/SpotAPI](https://github.com/Aran404/SpotAPI) at commit `a227b2d` and rewritten on
-the rules of [python-backend-template](https://github.com/7331/python-backend-template). Licensed GPL-3.0-only, like its source.
-`BACKEND-API.md` holds the rules the code follows, and `AGENTS.md` the rules for agents and pull requests.
+Derived from [Aran404/SpotAPI](https://github.com/Aran404/SpotAPI) at commit `a227b2d` and rewritten on the rules
+of [python-backend-template](https://github.com/7331/python-backend-template) and of Portal's backend. Licensed
+GPL-3.0-only, like its source. `BACKEND-API.md` holds the rules the code follows, and `AGENTS.md` the rules for
+agents and pull requests.
 
 ## Use it in an app
 
@@ -18,22 +19,34 @@ spotify-web-player-api = { git = "https://github.com/7331/spotify-web-player-api
 ```
 
 ```python
+import asyncio
+
 from pydantic import SecretStr
 from spotify_web_player_api import open_spotify_services
 
-async with open_spotify_services() as spotify:
-    results = await spotify.catalogue.search("Daft Punk", limit=5)
-    track = await spotify.catalogue.get_track(results.tracks[0].uri)
-    print(track.name, [artist.name for artist in track.artists], track.album.name)
 
-async with open_spotify_services(session_cookie=SecretStr(cookie)) as spotify:
-    playlist_uri = await spotify.playlists.create_playlist("Road trip")
-    await spotify.playlists.add_tracks(playlist_uri, track_references=[track.uri])
-    await spotify.player.play(playlist_uri)
+async def find_track_uri() -> str:
+    async with open_spotify_services() as spotify:
+        results = await spotify.catalogue.search("Daft Punk", limit=5)
+        track = await spotify.catalogue.get_track(results.tracks[0].uri)
+        print(track.name, [artist.name for artist in track.artists], track.album.name)
+        return track.uri
+
+
+async def play_in_new_playlist(track_uri: str, session_cookie: SecretStr) -> None:
+    async with open_spotify_services(session_cookie=session_cookie) as spotify:
+        playlist_uri = await spotify.playlists.create_playlist("Road trip")
+        await spotify.playlists.add_tracks(playlist_uri, track_references=[track_uri])
+        await spotify.player.play(playlist_uri)
+
+
+track_uri = asyncio.run(find_track_uri())
 ```
 
-Open the services once per process and share them. Every method takes a share link, a `spotify:` URI or a bare
-22-character identifier.
+Open the services once per process and share them. `open_spotify_services` takes three keyword arguments, all
+optional: `session_cookie`, `language` (sent as the `accept-language` header, `"en"` by default) and
+`timeout_seconds` (30 by default). Every method that reads a `reference` takes a share link, a `spotify:` URI or a
+bare 22-character identifier.
 
 `spotify.catalogue` needs no login:
 
@@ -86,11 +99,13 @@ Errors:
 - `NoPlayerDeviceError`: no device is playing and more or fewer than one is online, or the named device is offline.
 - `SpotifyApiConnectionError`: Spotify's player websocket could not be opened.
 - `SpotifyApiRateLimitedError`: a 429, with `retry_after_seconds` when Spotify names one. Nothing retries it for you.
-- `SpotifyApiStatusError`, `SpotifyApiResponseError`, `SpotifyApiWebPlayerError`: Spotify answered with another error
-  status, with a body the models no longer match, or with a web player page the client can no longer read. The last
-  two mean Spotify changed something and this package needs a fix.
-- All of them are `SpotifyApiError`, `CatalogueError` or `PlayerError`. A network failure leaves as httpx's own
-  `httpx.TransportError`.
+- `SpotifyApiStatusError`: Spotify answered with another error status. Nothing retries a 5xx for you.
+- `SpotifyApiResponseError`: the body no longer matches the models, or a list stopped paging before its total. The
+  first means Spotify changed something and this package needs a fix; the second is worth one retry.
+- `SpotifyApiWebPlayerError`: the client can no longer read the web player page or its script. Spotify changed
+  something and this package needs a fix.
+- All of them are `SpotifyApiError`, so one `except SpotifyApiError` catches the library. A network failure leaves
+  as httpx's own `httpx.TransportError`.
 
 ## What it keeps
 

@@ -25,11 +25,26 @@ Once, after the first push: create the labels the issue forms name, allow only s
 branch deletion, turn on Dependabot alerts and security updates, then apply `.github/rulesets/main.json` as a
 ruleset. The ruleset goes last because it refuses a direct push to `main`.
 
-## Deliberate differences from the template
+## Deliberate differences from the template and from Portal
 
 This is a client library other apps import, not a service. It started from the template and does not follow it by
-tool: a rule the template gains is carried over by hand when it applies to a client. `BACKEND-API.md` describes the
-library as it is; this list is what it dropped or changed.
+tool: a rule the template or Portal's backend gains is carried over by hand when it applies to a client. Portal's
+rules were last carried over on 2026-12-09, from `backend/AGENTS.md` and the gates of `7331/portal` at `05fe864`.
+`BACKEND-API.md` describes the library as it is; this list is what it dropped or changed.
+
+- Portal's package shape applies: `schemas.py`, `service.py`, `cli.py` and one `<folder>.md` per package, no
+  `errors.py`, `enums.py` or `types.py`, logic on the service and client classes, `self.http_client`, `Final`
+  constants. Portal folds an external API into one module. `spotify_api` stays a package of four modules because
+  it is about 1,500 lines; a second, small API would be one module beside it.
+- Nothing of Portal's Redis, Postgres, object storage, job queue, realtime, route gates or feature flags applies:
+  the library stores nothing, so there is no key builder, no `store.py` and no `<Domain>Configuration`.
+- Portal's clients parse `response.json()` and log with structlog. This client parses the response bytes with
+  `model_validate_json` in one place, `parse_response`, and logs nothing.
+- Portal keeps its structural rules as pytest files under `tests/architecture`. Here they are scripts under
+  `backend/tools/` that the hooks run, because the library has no test suite.
+- Portal runs Python 3.14 with ruff's target one version behind, for semgrep's parser. The library is on 3.15 with
+  semgrep 1.183.0, whose run fails on any file it cannot parse.
+- Portal's README length hook is not carried over: `README.md` is the library's usage documentation.
 
 - The importable package is `spotify_web_player_api`, not the template's `app`: a library installed into another
   project cannot own the name `app`. Every gate script, hook and contract names that package.

@@ -5,8 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from spotify_web_player_api.infrastructure.spotify_api.errors import SpotifyApiError
-from spotify_web_player_api.infrastructure.spotify_api.schemas import Image
+from spotify_web_player_api.infrastructure.spotify_api.schemas import Image, SpotifyApiError
 
 thread_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="known-good")
 
@@ -36,6 +35,25 @@ class KeepsCollaborators:
         return "KeepsCollaborators"
 
     def read_openly(self) -> None:
+        return None
+
+    @staticmethod
+    def build_nothing() -> None:
+        return None
+
+
+async def undo_on_any_failure(claims: KeepsCollaborators, key: str) -> None:
+    try:
+        claims.read_openly()
+    except BaseException:
+        await asyncio.shield(asyncio.sleep(0, key))
+        raise
+
+
+def find_text(path: ThreadPoolExecutor) -> str | None:
+    try:
+        return repr(path)
+    except OSError:
         return None
 
 

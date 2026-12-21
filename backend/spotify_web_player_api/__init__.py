@@ -1,13 +1,3 @@
-from spotify_web_player_api.infrastructure.spotify_api.errors import (
-    SpotifyApiConnectionError,
-    SpotifyApiError,
-    SpotifyApiLoginError,
-    SpotifyApiNotFoundError,
-    SpotifyApiRateLimitedError,
-    SpotifyApiResponseError,
-    SpotifyApiStatusError,
-    SpotifyApiWebPlayerError,
-)
 from spotify_web_player_api.infrastructure.spotify_api.schemas import (
     AlbumDetails,
     AlbumReference,
@@ -29,20 +19,25 @@ from spotify_web_player_api.infrastructure.spotify_api.schemas import (
     SearchArtist,
     SearchPlaylist,
     SearchTrack,
+    SpotifyApiConnectionError,
+    SpotifyApiError,
+    SpotifyApiLoginError,
+    SpotifyApiNotFoundError,
+    SpotifyApiRateLimitedError,
+    SpotifyApiResponseError,
+    SpotifyApiStatusError,
+    SpotifyApiWebPlayerError,
     TrackAlbum,
     TrackContributor,
     TrackDetails,
     UserReference,
 )
-from spotify_web_player_api.lifespan.composition import open_spotify_services
-from spotify_web_player_api.lifespan.resources import SpotifyServices
-from spotify_web_player_api.spotify.catalogue.errors import CatalogueError, InvalidSpotifyReferenceError
-from spotify_web_player_api.spotify.catalogue.service import CatalogueService
-from spotify_web_player_api.spotify.catalogue.types import SearchResults
+from spotify_web_player_api.lifespan.composition import SpotifyServices, open_spotify_services
+from spotify_web_player_api.spotify.catalogue.schemas import SearchResults
+from spotify_web_player_api.spotify.catalogue.service import CatalogueService, InvalidSpotifyReferenceError
 from spotify_web_player_api.spotify.library.service import LibraryService
-from spotify_web_player_api.spotify.player.errors import NoPlayerDeviceError, PlayerError
-from spotify_web_player_api.spotify.player.service import PlayerService
-from spotify_web_player_api.spotify.player.types import Playback
+from spotify_web_player_api.spotify.player.schemas import Playback
+from spotify_web_player_api.spotify.player.service import NoPlayerDeviceError, PlayerService
 from spotify_web_player_api.spotify.playlists.service import PlaylistService
 
 __all__ = [
@@ -53,7 +48,6 @@ __all__ = [
     "ArtistReference",
     "ArtistRelease",
     "ArtistTopTrack",
-    "CatalogueError",
     "CatalogueService",
     "ConnectDevice",
     "ConnectPlayerState",
@@ -65,7 +59,6 @@ __all__ = [
     "LikedTrackEntry",
     "NoPlayerDeviceError",
     "Playback",
-    "PlayerError",
     "PlayerService",
     "PlaylistDetails",
     "PlaylistItem",

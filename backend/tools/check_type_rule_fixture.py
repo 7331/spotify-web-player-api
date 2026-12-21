@@ -17,7 +17,7 @@ def collect_error_level_rules() -> set[str]:
 
 
 def collect_rules_reported_on_fixture() -> set[str]:
-    completed = subprocess.run(  # noqa: S603  # a fixed command, no outside input
+    completed = subprocess.run(
         TY_COMMAND,
         cwd=BACKEND_DIRECTORY,
         capture_output=True,

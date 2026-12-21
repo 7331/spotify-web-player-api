@@ -7,7 +7,7 @@ license = "GPL-3.0-only"
 dependencies = [
     "websockets>=15.0",
     "httpx[http2]>=0.28.1",
-    "pydantic>=2.14.2",
+    "pydantic>=2.14.4",
 ]
 
 [project.optional-dependencies]
@@ -22,10 +22,10 @@ spotify-web-player-api = "spotify_web_player_api.cli:run_command_line"
 [dependency-groups]
 dev = [
     "deptry>=0.25.1",
-    "import-linter>=2.15",
-    "ruff>=0.17.3",
+    "import-linter>=2.17",
+    "ruff>=0.17.6",
     "spotify-web-player-api[cli]",
-    "ty==0.0.105",
+    "ty==0.0.109",
     "vulture>=2.16",
 ]
 
@@ -48,28 +48,33 @@ extend-exclude = ["semgrep/tests", "ty_fixture", "vulture_whitelist.py"]
 
 [tool.ruff.lint]
 select = ["ALL"]
+# Every rule that is off is listed here with its reason. A rule ruff adds later is on until it is listed.
 ignore = [
-    "D",
-    "CPY",
-    "COM812",
-    "E501",
-    "TRY003",
-    "EM101",
-    "EM102",
-    "PLR0913",
+    # Formatter conflicts: ruff recommends turning these off beside `ruff format`.
+    "E501", "COM812",
+    # House style: a message lives at its raise site, not in a constant.
+    "TRY003", "EM101", "EM102",
+    # No complexity gate (owner, 2026-11-06). PLR0913 and PLR0917 stay on.
+    "C901", "PLR0911", "PLR0912", "PLR0915",
+    # Magic-value comparisons: HTTP status codes and small counts.
     "PLR2004",
-    # No complexity gate. PLR0917 stays on: at most one positional argument.
-    "C901",
-    "PLR0911",
-    "PLR0912",
-    "PLR0915",
-    "TC001",
-    "TC002",
-    "TC003",
+    # No copyright header and no docstrings: a name, a type or a smaller function says it.
+    "CPY", "D",
+    # Typing-only imports: annotations are lazy on 3.15, so moving an import changes nothing.
+    "TC001", "TC002", "TC003",
+    # S603 flags every subprocess call without a shell and cannot tell a fixed argv from outside input; the
+    # shell rules (S602, S604, S605) and the partial-path rule (S607) stay on.
+    "S603",
+    # Undo on failure is `try: <body> except BaseException: <undo>; raise`, and the body raises its own errors
+    # inside that try; TRY301 would move each raise into a helper.
+    "TRY301",
 ]
 
 [tool.ruff.lint.pylint]
+# PLR0917: a function takes at most one positional subject besides self or cls.
 max-positional-args = 1
+# PLR0913: PLR0917 already rules out argument-order mixups, so this bound catches a function that takes too much.
+max-args = 8
 
 [tool.ruff.lint.isort]
 known-first-party = ["spotify_web_player_api"]
@@ -81,6 +86,7 @@ extend-immutable-calls = ["typer.Option", "typer.Argument"]
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "typing.cast".msg = "A cast stops the checker. Fix the type, or parse the value at the boundary."
 "typing.Any".msg = "No Any. Use a precise type, pydantic's JsonValue for JSON, or a model."
+"typing.TYPE_CHECKING".msg = "No if TYPE_CHECKING blocks: fix the module boundaries and use real runtime imports."
 "os.environ".msg = "Environment variables are read only by pydantic-settings in a configuration.py."
 "os.getenv".msg = "Environment variables are read only by pydantic-settings in a configuration.py."
 "dataclasses".msg = "Value objects are frozen pydantic models, not dataclasses."
@@ -95,15 +101,21 @@ extend-immutable-calls = ["typer.Option", "typer.Argument"]
 "logging".msg = "The library writes no logs: it raises typed errors and the calling app logs them."
 "json".msg = "JSON goes through pydantic (model_validate_json, model_dump_json, TypeAdapter)."
 "asyncio.run".msg = "Start the event loop with uvloop.run(main())."
+"asyncio.Runner".msg = "Start the event loop with uvloop.run(main())."
+"asyncio.new_event_loop".msg = "Start the event loop with uvloop.run(main())."
 "asyncio.set_event_loop_policy".msg = "Event-loop policies are deprecated since 3.14; start the loop with uvloop.run(main())."
 "uvloop.install".msg = "Event-loop policies are deprecated since 3.14; start the loop with uvloop.run(main())."
 "asyncio.to_thread".msg = "Run blocking work on its own named executor, not the default one."
+"unittest.mock.patch".msg = "Hand a fake in through a constructor keyword; nothing is patched."
+"respx".msg = "Fake an HTTP API with httpx.MockTransport."
+"pytest_httpx".msg = "Fake an HTTP API with httpx.MockTransport."
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
 "tools/*" = ["INP001", "T201", "S607"]
-"spotify_web_player_api/**/cli.py" = ["PLR0917", "FBT001", "FBT002"]
-"spotify_web_player_api/cli.py" = ["PLR0917", "FBT001", "FBT002"]
+# typer reads each parameter of a command off its signature, so the positional shape is not ours to choose.
+"spotify_web_player_api/**/cli.py" = ["PLR0917", "PLR0913", "FBT001", "FBT002"]
+"spotify_web_player_api/cli.py" = ["PLR0917", "PLR0913", "FBT001", "FBT002"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -127,7 +139,7 @@ redundant-condition-strict = "error"
 blanket-ignore-comment = "error"
 disjoint-cast = "error"
 missing-override-decorator = "error"
-unused-ignore-comment = "warn"
+unused-ignore-comment = "error"
 
 [tool.deptry]
 exclude = [".venv", "semgrep", "ty_fixture"]
@@ -159,6 +171,23 @@ ignore_imports = ["spotify_web_player_api.spotify.*.cli -> spotify_web_player_ap
 broken_contract_guidance = """
 A module imported one that sits above it in `layers`. Move the shared code down, or call the higher module's
 service from an entry point instead. A new domain takes its own place in the list."""
+
+[[tool.importlinter.contracts]]
+name = "CLI commands call a service, never a client or the authenticator"
+type = "forbidden"
+source_modules = [
+    "spotify_web_player_api.cli",
+    "spotify_web_player_api.spotify.*.cli",
+]
+forbidden_modules = [
+    "spotify_web_player_api.infrastructure.spotify_api.authentication",
+    "spotify_web_player_api.infrastructure.spotify_api.client",
+    "spotify_web_player_api.infrastructure.spotify_api.connect_client",
+]
+allow_indirect_imports = "true"
+broken_contract_guidance = """
+A command imported a client. A command parses its input, calls one service method through `render_use_case` and
+prints the answer; the service owns the client."""
 
 [[tool.importlinter.contracts]]
 name = "Domains under spotify_web_player_api.spotify import each other without cycles"

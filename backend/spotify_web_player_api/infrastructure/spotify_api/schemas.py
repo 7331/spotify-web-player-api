@@ -1,17 +1,101 @@
 from datetime import datetime
-from typing import Annotated, Literal, Never, Self
+from enum import StrEnum
+import secrets
+from typing import Annotated, Final, Literal, Never, Self
 
 import httpx
 from pydantic import AliasPath, BaseModel, ConfigDict, Field, SecretStr, SerializeAsAny, ValidationError
 from pydantic.alias_generators import to_camel
 
-from spotify_web_player_api.infrastructure.spotify_api.enums import PlayerCommandEndpoint, PlaylistOperationKind
-from spotify_web_player_api.infrastructure.spotify_api.errors import (
-    SpotifyApiNotFoundError,
-    SpotifyApiRateLimitedError,
-    SpotifyApiResponseError,
-    SpotifyApiStatusError,
+MAXIMUM_DEVICE_VOLUME: Final[int] = 65535
+
+
+class SpotifyApiError(Exception):
+    pass
+
+
+class SpotifyApiStatusError(SpotifyApiError):
+    def __init__(self, message: str, *, status_code: int) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class SpotifyApiRateLimitedError(SpotifyApiStatusError):
+    def __init__(self, message: str, *, status_code: int, retry_after_seconds: float | None) -> None:
+        super().__init__(message, status_code=status_code)
+        self.retry_after_seconds = retry_after_seconds
+
+
+class SpotifyApiResponseError(SpotifyApiError):
+    pass
+
+
+class SpotifyApiNotFoundError(SpotifyApiError):
+    pass
+
+
+class SpotifyApiWebPlayerError(SpotifyApiError):
+    pass
+
+
+class SpotifyApiLoginError(SpotifyApiError):
+    pass
+
+
+class SpotifyApiConnectionError(SpotifyApiError):
+    pass
+
+
+class SpotifyApiOperation(StrEnum):
+    SEARCH_DESKTOP = "searchDesktop"
+    GET_TRACK = "getTrack"
+    GET_ALBUM = "getAlbum"
+    QUERY_ALBUM_TRACKS = "queryAlbumTracks"
+    QUERY_ARTIST_OVERVIEW = "queryArtistOverview"
+    FETCH_PLAYLIST_METADATA = "fetchPlaylistMetadata"
+    FETCH_PLAYLIST_CONTENTS = "fetchPlaylistContents"
+    QUERY_TRACK_CREDITS = "queryTrackCreditsGroupedModal"
+    PROFILE_ATTRIBUTES = "profileAttributes"
+    LIBRARY = "libraryV3"
+    FETCH_LIBRARY_TRACKS = "fetchLibraryTracks"
+    ARE_ENTITIES_IN_LIBRARY = "areEntitiesInLibrary"
+    ADD_TO_LIBRARY = "addToLibrary"
+    REMOVE_FROM_LIBRARY = "removeFromLibrary"
+    ADD_TO_PLAYLIST = "addToPlaylist"
+    REMOVE_FROM_PLAYLIST = "removeFromPlaylist"
+
+    @property
+    def needs_login(self) -> bool:
+        return self in SIGNED_IN_OPERATIONS
+
+
+SIGNED_IN_OPERATIONS: Final[frozenset[SpotifyApiOperation]] = frozenset(
+    {
+        SpotifyApiOperation.PROFILE_ATTRIBUTES,
+        SpotifyApiOperation.LIBRARY,
+        SpotifyApiOperation.FETCH_LIBRARY_TRACKS,
+        SpotifyApiOperation.ARE_ENTITIES_IN_LIBRARY,
+        SpotifyApiOperation.ADD_TO_LIBRARY,
+        SpotifyApiOperation.REMOVE_FROM_LIBRARY,
+        SpotifyApiOperation.ADD_TO_PLAYLIST,
+        SpotifyApiOperation.REMOVE_FROM_PLAYLIST,
+    }
 )
+
+
+class PlaylistOperationKind(StrEnum):
+    UPDATE_LIST_ATTRIBUTES = "UPDATE_LIST_ATTRIBUTES"
+    ADD = "ADD"
+    REMOVE = "REM"
+
+
+class PlayerCommandEndpoint(StrEnum):
+    PLAY = "play"
+    PAUSE = "pause"
+    RESUME = "resume"
+    SKIP_NEXT = "skip_next"
+    SKIP_PREVIOUS = "skip_prev"
+    SEEK_TO = "seek_to"
 
 
 class SpotifyApiRequest(BaseModel):
@@ -22,9 +106,6 @@ class SpotifyApiRequest(BaseModel):
 
 class SpotifyApiResponse(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore", alias_generator=to_camel)
-
-
-MAXIMUM_DEVICE_VOLUME = 65535
 
 
 def require_successful_response(response: httpx.Response) -> None:
@@ -672,12 +753,14 @@ class ConnectResponse(SpotifyApiResponse):
 class PlayerCommandLoggingRequest(ConnectRequest):
     page_instance_ids: tuple[str, ...] = ()
     interaction_ids: tuple[str, ...] = ()
-    command_id: str
+    command_id: str = Field(default_factory=lambda: secrets.token_hex(16))
 
 
 class PlayerCommandRequest(ConnectRequest):
     endpoint: PlayerCommandEndpoint
-    logging_parameters: PlayerCommandLoggingRequest = Field(alias="logging_params")
+    logging_parameters: PlayerCommandLoggingRequest = Field(
+        default_factory=PlayerCommandLoggingRequest, alias="logging_params"
+    )
 
 
 class PlayerContextRequest(ConnectRequest):

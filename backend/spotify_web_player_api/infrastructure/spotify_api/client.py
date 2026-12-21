@@ -1,19 +1,14 @@
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import Self
+from typing import Final, Self
 from urllib.parse import quote
 import uuid
 
 import httpx
 from pydantic import SecretStr
 
-from spotify_web_player_api.infrastructure.spotify_api.authentication import (
-    WebPlayerAuthenticator,
-    build_authorization_headers,
-)
-from spotify_web_player_api.infrastructure.spotify_api.enums import PlaylistOperationKind, SpotifyApiOperation
-from spotify_web_player_api.infrastructure.spotify_api.errors import SpotifyApiResponseError, SpotifyApiWebPlayerError
+from spotify_web_player_api.infrastructure.spotify_api.authentication import WebPlayerAuthenticator, WebPlayerSession
 from spotify_web_player_api.infrastructure.spotify_api.schemas import (
     AddToLibraryData,
     AddToLibraryVariables,
@@ -49,6 +44,7 @@ from spotify_web_player_api.infrastructure.spotify_api.schemas import (
     PlaylistDeltaRequest,
     PlaylistDetails,
     PlaylistItem,
+    PlaylistOperationKind,
     PlaylistOperationRequest,
     ProfileAttributesData,
     QueryAlbumTracksData,
@@ -65,30 +61,29 @@ from spotify_web_player_api.infrastructure.spotify_api.schemas import (
     RootlistRemovalRequest,
     SearchDesktopData,
     SearchDesktopVariables,
+    SpotifyApiOperation,
     SpotifyApiRequest,
     SpotifyApiResponse,
+    SpotifyApiResponseError,
+    SpotifyApiWebPlayerError,
     TrackCredits,
     TrackCreditsVariables,
     TrackDetails,
     UserReference,
     parse_response,
 )
-from spotify_web_player_api.infrastructure.spotify_api.types import WebPlayerSession
 
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
-PLAYLIST_SERVICE_URL = "https://spclient.wg.spotify.com/playlist/v2"
-
-
-def build_attributes_operation(values: PlaylistAttributeValuesRequest) -> PlaylistOperationRequest:
-    return PlaylistOperationRequest(
-        kind=PlaylistOperationKind.UPDATE_LIST_ATTRIBUTES,
-        update_list_attributes={"newAttributes": {"values": values}},
-    )
+USER_AGENT: Final[str] = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+)
+PATHFINDER_QUERY_URL: Final[str] = "https://api-partner.spotify.com/pathfinder/v2/query"
+PLAYLIST_SERVICE_URL: Final[str] = "https://spclient.wg.spotify.com/playlist/v2"
+CONNECT_RETRY_COUNT: Final[int] = 2
 
 
 class SpotifyApiClient:
-    def __init__(self, *, http: httpx.AsyncClient, authenticator: WebPlayerAuthenticator) -> None:
-        self.http = http
+    def __init__(self, *, http_client: httpx.AsyncClient, authenticator: WebPlayerAuthenticator) -> None:
+        self.http_client = http_client
         self.authenticator = authenticator
 
     @classmethod
@@ -97,26 +92,36 @@ class SpotifyApiClient:
         cls, *, session_cookie: SecretStr | None, language: str, timeout_seconds: float
     ) -> AsyncGenerator[Self]:
         async with httpx.AsyncClient(
-            transport=httpx.AsyncHTTPTransport(http2=True, retries=2),
+            transport=httpx.AsyncHTTPTransport(http2=True, retries=CONNECT_RETRY_COUNT),
             headers={"user-agent": USER_AGENT, "accept-language": language},
             timeout=httpx.Timeout(timeout_seconds),
             follow_redirects=True,
-        ) as http:
-            yield cls(http=http, authenticator=WebPlayerAuthenticator(http=http, session_cookie=session_cookie))
+        ) as http_client:
+            yield cls(
+                http_client=http_client,
+                authenticator=WebPlayerAuthenticator(http_client=http_client, session_cookie=session_cookie),
+            )
+
+    @staticmethod
+    def build_attributes_operation(values: PlaylistAttributeValuesRequest) -> PlaylistOperationRequest:
+        return PlaylistOperationRequest(
+            kind=PlaylistOperationKind.UPDATE_LIST_ATTRIBUTES,
+            update_list_attributes={"newAttributes": {"values": values}},
+        )
 
     async def send_query_request(
         self, operation: SpotifyApiOperation, *, variables: SpotifyApiRequest, session: WebPlayerSession
     ) -> httpx.Response:
         if (query_hash := session.build.query_hashes.get(operation)) is None:
             raise SpotifyApiWebPlayerError("The web player no longer ships this operation")
-        return await self.http.post(
-            "https://api-partner.spotify.com/pathfinder/v2/query",
+        return await self.http_client.post(
+            PATHFINDER_QUERY_URL,
             content=PathfinderQueryRequest(
                 variables=variables,
                 operation_name=operation,
                 extensions=PathfinderExtensionsRequest(persisted_query=PersistedQueryRequest(sha256_hash=query_hash)),
             ).model_dump_json(),
-            headers=build_authorization_headers(session),
+            headers=session.build_authorization_headers(),
         )
 
     async def send_query[DataT: SpotifyApiResponse](
@@ -264,10 +269,10 @@ class SpotifyApiClient:
         self, path: str, *, body: SpotifyApiRequest, response_model: type[ResponseT]
     ) -> ResponseT:
         response = await self.authenticator.send_authorized(
-            lambda session: self.http.post(
+            lambda session: self.http_client.post(
                 f"{PLAYLIST_SERVICE_URL}{path}",
                 content=body.model_dump_json(exclude_none=True),
-                headers=build_authorization_headers(session),
+                headers=session.build_authorization_headers(),
             ),
             operation=None,
             needs_login=True,
@@ -278,7 +283,7 @@ class SpotifyApiClient:
         created = await self.send_playlist_request(
             "/playlist",
             body=PlaylistCreationRequest(
-                operations=(build_attributes_operation(PlaylistAttributeValuesRequest(name=name)),)
+                operations=(self.build_attributes_operation(PlaylistAttributeValuesRequest(name=name)),)
             ),
             response_model=PlaylistCreationResponse,
         )
@@ -291,7 +296,7 @@ class SpotifyApiClient:
                 deltas=(
                     PlaylistDeltaRequest(
                         operations=(
-                            build_attributes_operation(
+                            self.build_attributes_operation(
                                 PlaylistAttributeValuesRequest(name=name, description=description)
                             ),
                         )

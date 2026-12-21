@@ -1,15 +1,23 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from pydantic import SecretStr
+from pydantic import BaseModel, ConfigDict, SecretStr
 
 from spotify_web_player_api.infrastructure.spotify_api.client import SpotifyApiClient
 from spotify_web_player_api.infrastructure.spotify_api.connect_client import SpotifyConnectClient
-from spotify_web_player_api.lifespan.resources import SpotifyServices
 from spotify_web_player_api.spotify.catalogue.service import CatalogueService
 from spotify_web_player_api.spotify.library.service import LibraryService
 from spotify_web_player_api.spotify.player.service import PlayerService
 from spotify_web_player_api.spotify.playlists.service import PlaylistService
+
+
+class SpotifyServices(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    catalogue: CatalogueService
+    library: LibraryService
+    playlists: PlaylistService
+    player: PlayerService
 
 
 @asynccontextmanager
@@ -25,7 +33,9 @@ async def open_spotify_services(
             playlists=PlaylistService(spotify_api=spotify_api),
             player=PlayerService(
                 spotify_connect=SpotifyConnectClient(
-                    http=spotify_api.http, authenticator=spotify_api.authenticator, timeout_seconds=timeout_seconds
+                    http_client=spotify_api.http_client,
+                    authenticator=spotify_api.authenticator,
+                    timeout_seconds=timeout_seconds,
                 )
             ),
         )
