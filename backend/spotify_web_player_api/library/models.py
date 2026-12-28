@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import AliasPath, Field
 
-from spotify_web_player_api.models import AlbumReference, OtherItem, PlaylistReference, SpotifyModel, Track
+from spotify_web_player_api.models import AlbumReference, NumberedTrack, OtherItem, PlaylistReference, SpotifyModel
 
 
 class LibraryPlaylist(PlaylistReference):
@@ -16,10 +16,8 @@ class LibraryEntry(SpotifyModel):
     content: LibraryPlaylist | OtherItem = Field(union_mode="left_to_right", validation_alias=AliasPath("item", "data"))
 
 
-class LikedTrack(Track):
+class LikedTrack(NumberedTrack):
     typename: Literal["Track"] = Field(validation_alias="__typename")
-    track_number: int
-    disc_number: int
     album: AlbumReference = Field(validation_alias="albumOfTrack")
 
 

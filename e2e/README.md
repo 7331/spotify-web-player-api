@@ -11,13 +11,13 @@ signed-in flows run only with `--session-cookie-file`. `BACKEND-API.md` (Checks)
 - `run_session_flow` is the one flow that reaches below the service: it replaces the held session with a rejected
   token, a stale query hash and credentials about to expire, because Spotify produces those only after an hour or a
   player release.
-- The signed-in flows change a real account and put it back: `run_library_flow` likes and unlikes one track,
-  `run_playlist_editing_flow` creates one playlist named `spotify-web-player-api e2e` and deletes it, and first deletes
-  any playlist of that name an interrupted run left behind. `run_player_flow` plays one track, seeks and pauses, and
-  only when a device is already playing; otherwise it prints `SKIP`.
+- The signed-in flows change a real account. `run_library_flow` skips a track the account already likes and removes
+  its own test like in a `finally` block. `run_playlist_editing_flow` removes only the playlist URI it created during
+  that run. A playlist left by an interrupted run stays in the account. `run_player_flow` changes the track, seeks
+  and pauses on a device that is already playing. It skips this check when no device is playing.
 - A read after a write goes through `read_until`: Spotify's reads can lag a change by a few seconds.
 - Each check prints one `PASS` or `FAIL` line. The exit code is 0 only when every check passed.
-- A flow is never a CI or hook gate: it depends on Spotify answering.
+- CI runs `test_run_flows.py` with local fakes to check cleanup after errors. Live flows stay out of CI.
 - Do not loop the suite. A dozen runs in an hour were followed by 500s on public queries and by stale and partial
   answers after writes. One run per change is enough.
 

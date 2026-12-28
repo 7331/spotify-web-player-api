@@ -60,12 +60,12 @@ class PlayerService:
 
     def choose_device_id(self, cluster: ConnectCluster, *, device_id: str | None) -> str:
         """The device you name, or else the one that is playing, or else the only one that can play."""
+        if device_id is None:
+            device_id = cluster.active_device_id
         if device_id is not None:
             if device_id not in cluster.devices:
                 raise LookupError("No device with this identifier is online")
             return device_id
-        if cluster.active_device_id is not None:
-            return cluster.active_device_id
         match [device.device_id for device in cluster.devices.values() if device.can_play]:
             case [only_device_id]:
                 return only_device_id
@@ -137,6 +137,8 @@ class PlayerService:
         await self.send_command("skip_prev", device_id=device_id)
 
     async def seek(self, position_milliseconds: int, *, device_id: str | None = None) -> None:
+        if position_milliseconds < 0:
+            raise ValueError("A playback position cannot be negative")
         await self.send_command(
             "seek_to",
             device_id=device_id,
@@ -146,6 +148,8 @@ class PlayerService:
         )
 
     async def set_volume(self, volume_percent: int, *, device_id: str | None = None) -> None:
+        if not 0 <= volume_percent <= 100:
+            raise ValueError("Volume must be between 0 and 100 percent")
         await self.send_to_device(
             "connect/volume",
             method="PUT",

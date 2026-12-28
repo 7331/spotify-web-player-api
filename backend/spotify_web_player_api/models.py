@@ -73,5 +73,10 @@ class Track(SpotifyModel):
     artists: list[ArtistReference] = Field(validation_alias=AliasPath("artists", "items"))
 
 
+class NumberedTrack(Track):
+    track_number: int
+    disc_number: int
+
+
 class OtherItem(SpotifyModel):
     typename: str = Field(validation_alias="__typename")

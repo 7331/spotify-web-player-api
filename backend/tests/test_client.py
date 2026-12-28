@@ -169,6 +169,18 @@ class ClientTest(IsolatedAsyncioTestCase):
                 bodies = [from_json(request.content) for request in self.list_requests("/pathfinder/v2/query")]
                 self.assertEqual([body["variables"]["offset"] for body in bodies], expected_offsets)
 
+    async def test_nonpositive_maximum_stops_before_reading_any_page(self) -> None:
+        for maximum_count in (0, -1):
+            with self.subTest(maximum_count=maximum_count):
+                with self.assertRaisesRegex(ValueError, "maximum_count"):
+                    await self.catalogue.fetch_playlist_items(IDENTIFIER, maximum_count=maximum_count)
+                self.assertEqual(self.requests, [])
+
+    async def test_a_negative_page_total_is_not_an_empty_playlist(self) -> None:
+        self.replies["/pathfinder/v2/query"] = [self.build_page([], total_count=-1)]
+        with self.assertRaisesRegex(ValueError, "total"):
+            await self.catalogue.fetch_playlist_items(IDENTIFIER)
+
     async def test_a_list_that_ends_early_or_holds_an_unreadable_track_raises(self) -> None:
         self.replies["/pathfinder/v2/query"] = [
             self.build_page(["a"], total_count=2),

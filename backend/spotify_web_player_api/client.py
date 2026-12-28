@@ -116,11 +116,15 @@ class SpotifyClient:
         maximum_count: int | None = None,
     ) -> list[ItemT]:
         """Reads every page, or the first `maximum_count` items. A list that ends early raises, so none looks complete."""
+        if maximum_count is not None and maximum_count < 1:
+            raise ValueError("maximum_count must be positive")
         items: list[ItemT] = []
         while True:
             page = await self.send_query(
                 operation, variables={**variables, "offset": len(items)}, path=path, value_type=page_type
             )
+            if page.total_count < 0:
+                raise ValueError("Spotify returned a negative item total")
             items.extend(page.items)
             wanted_count = page.total_count if maximum_count is None else min(maximum_count, page.total_count)
             if len(items) >= wanted_count:
