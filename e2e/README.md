@@ -2,10 +2,9 @@
 
 End-to-end flows against the live Spotify web player API, run by hand when a change needs them. They need network
 access and cost about 400 requests, most of them the player's script chunks. The public flows need no login. The
-signed-in flows run only with `--session-cookie-file`. `BACKEND-API.md`
-(Verification) says when a run is due.
+signed-in flows run only with `--session-cookie-file`. `BACKEND-API.md` (Checks) says when a run is due.
 
-- One flow is one journey through `CatalogueService`, start to finish, named `<journey>_flow.py`. No file per method
+- One flow is one journey through the services, start to finish, named `<journey>_flow.py`. No file per method
   or operation.
 - A flow asserts facts about catalogue entries that do not move (an album's track count, a track's first artist) and
   shapes for the ones that do (a playlist's items).

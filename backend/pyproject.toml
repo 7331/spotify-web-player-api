@@ -1,13 +1,14 @@
 [project]
 name = "spotify-web-player-api"
 version = "0.1.0"
-description = "Spotify web player API client: frozen pydantic models, an optional Typer CLI, no login for public data"
+description = "Async Spotify web player API client: catalogue, library, playlists and remote control"
 requires-python = ">=3.15,<3.16"
 license = "GPL-3.0-only"
 dependencies = [
-    "websockets>=15.0",
     "httpx[http2]>=0.28.1",
     "pydantic>=2.14.4",
+    "pydantic-core>=2.50.5",
+    "websockets>=15.0",
 ]
 
 [project.optional-dependencies]
@@ -17,7 +18,7 @@ cli = [
 ]
 
 [project.scripts]
-spotify-web-player-api = "spotify_web_player_api.cli:run_command_line"
+spotify-web-player-api = "spotify_web_player_api.cli:command_line"
 
 [dependency-groups]
 dev = [
@@ -44,62 +45,36 @@ module-root = ""
 [tool.ruff]
 line-length = 120
 target-version = "py315"
-extend-exclude = ["semgrep/tests", "ty_fixture", "vulture_whitelist.py"]
 
 [tool.ruff.lint]
 select = ["ALL"]
-# Every rule that is off is listed here with its reason. A rule ruff adds later is on until it is listed.
-ignore = [
-    # Formatter conflicts: ruff recommends turning these off beside `ruff format`.
-    "E501", "COM812",
-    # House style: a message lives at its raise site, not in a constant.
-    "TRY003", "EM101", "EM102",
-    # No complexity gate (owner, 2026-11-06). PLR0913 and PLR0917 stay on.
-    "C901", "PLR0911", "PLR0912", "PLR0915",
-    # Magic-value comparisons: HTTP status codes and small counts.
-    "PLR2004",
-    # No copyright header and no docstrings: a name, a type or a smaller function says it.
-    "CPY", "D",
-    # Typing-only imports: annotations are lazy on 3.15, so moving an import changes nothing.
-    "TC001", "TC002", "TC003",
-    # S603 flags every subprocess call without a shell and cannot tell a fixed argv from outside input; the
-    # shell rules (S602, S604, S605) and the partial-path rule (S607) stay on.
-    "S603",
-    # Undo on failure is `try: <body> except BaseException: <undo>; raise`, and the body raises its own errors
-    # inside that try; TRY301 would move each raise into a helper.
-    "TRY301",
-]
+ignore = ["D", "CPY", "COM812", "E501", "TC001", "TC002", "TC003", "EM101", "EM102", "TRY003", "PLR2004"]
 
 [tool.ruff.lint.pylint]
-# PLR0917: a function takes at most one positional subject besides self or cls.
 max-positional-args = 1
-# PLR0913: PLR0917 already rules out argument-order mixups, so this bound catches a function that takes too much.
 max-args = 8
 
 [tool.ruff.lint.isort]
 known-first-party = ["spotify_web_player_api"]
 force-sort-within-sections = true
 
-[tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["typer.Option", "typer.Argument"]
-
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "typing.cast".msg = "A cast stops the checker. Fix the type, or parse the value at the boundary."
 "typing.Any".msg = "No Any. Use a precise type, pydantic's JsonValue for JSON, or a model."
 "typing.TYPE_CHECKING".msg = "No if TYPE_CHECKING blocks: fix the module boundaries and use real runtime imports."
-"os.environ".msg = "Environment variables are read only by pydantic-settings in a configuration.py."
-"os.getenv".msg = "Environment variables are read only by pydantic-settings in a configuration.py."
-"dataclasses".msg = "Value objects are frozen pydantic models, not dataclasses."
-"typing.NamedTuple".msg = "Grouped values are frozen pydantic models, not NamedTuple bundles."
-"collections.namedtuple".msg = "Grouped values are frozen pydantic models, not namedtuple bundles."
+"os.environ".msg = "Environment variables are for the app: a caller passes values as arguments."
+"os.getenv".msg = "Environment variables are for the app: a caller passes values as arguments."
+"dataclasses".msg = "Value objects are pydantic models, not dataclasses."
+"typing.NamedTuple".msg = "Grouped values are pydantic models, not NamedTuple bundles."
+"collections.namedtuple".msg = "Grouped values are pydantic models, not namedtuple bundles."
 "requests".msg = "httpx is the one HTTP client."
 "aiohttp".msg = "httpx is the one HTTP client."
 "asyncio.gather".msg = "Use asyncio.TaskGroup: gather does not cancel siblings when one raises."
 "asyncio.wait_for".msg = "Use `async with asyncio.timeout(seconds):`."
 "functools.wraps".msg = "No hand-made decorators: write the wrapped behaviour as a plain call."
 "functools.update_wrapper".msg = "No hand-made decorators: write the wrapped behaviour as a plain call."
-"logging".msg = "The library writes no logs: it raises typed errors and the calling app logs them."
-"json".msg = "JSON goes through pydantic (model_validate_json, model_dump_json, TypeAdapter)."
+"logging".msg = "The library writes no logs: it raises, and the calling app logs."
+"json".msg = "JSON goes through pydantic (model_validate_json, TypeAdapter, pydantic_core)."
 "asyncio.run".msg = "Start the event loop with uvloop.run(main())."
 "asyncio.Runner".msg = "Start the event loop with uvloop.run(main())."
 "asyncio.new_event_loop".msg = "Start the event loop with uvloop.run(main())."
@@ -111,18 +86,8 @@ extend-immutable-calls = ["typer.Option", "typer.Argument"]
 "pytest_httpx".msg = "Fake an HTTP API with httpx.MockTransport."
 
 [tool.ruff.lint.per-file-ignores]
-"__init__.py" = ["F401"]
-"tools/*" = ["INP001", "T201", "S607"]
-# typer reads each parameter of a command off its signature, so the positional shape is not ours to choose.
-"spotify_web_player_api/**/cli.py" = ["PLR0917", "PLR0913", "FBT001", "FBT002"]
-"spotify_web_player_api/cli.py" = ["PLR0917", "PLR0913", "FBT001", "FBT002"]
-
-[tool.ruff.format]
-quote-style = "double"
-indent-style = "space"
-
-[tool.ty.src]
-exclude = ["semgrep/tests", "ty_fixture", "vulture_whitelist.py"]
+"spotify_web_player_api/**/cli.py" = ["PLR0917"]
+"tests/*" = ["PT009", "PT027", "S603"]
 
 [tool.ty.environment]
 python-version = "3.15"
@@ -141,57 +106,59 @@ disjoint-cast = "error"
 missing-override-decorator = "error"
 unused-ignore-comment = "error"
 
-[tool.deptry]
-exclude = [".venv", "semgrep", "ty_fixture"]
-
 [tool.vulture]
-paths = ["spotify_web_player_api", "tools", "vulture_whitelist.py"]
-min_confidence = 60
-ignore_names = ["model_config"]
-ignore_decorators = [
-    "@*.callback",
-    "@*.command",
-]
+paths = ["spotify_web_player_api"]
+exclude = ["*/models.py"]
+ignore_decorators = ["@*.callback", "@*.command"]
 
 [tool.importlinter]
-root_packages = ["spotify_web_player_api"]
+root_package = "spotify_web_player_api"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Entry points, domains and infrastructure form layers"
+name = "Domains are independent and sit on the client"
 type = "layers"
 containers = ["spotify_web_player_api"]
 layers = [
     "cli",
-    "lifespan",
-    "spotify",
-    "infrastructure.spotify_api",
+    "catalogue | library | playlists | player",
+    "command",
+    "client",
+    "authentication",
+    "models | enums",
 ]
-ignore_imports = ["spotify_web_player_api.spotify.*.cli -> spotify_web_player_api.lifespan.command"]
-broken_contract_guidance = """
-A module imported one that sits above it in `layers`. Move the shared code down, or call the higher module's
-service from an entry point instead. A new domain takes its own place in the list."""
 
 [[tool.importlinter.contracts]]
-name = "CLI commands call a service, never a client or the authenticator"
+name = "Models are independent of transports and services"
 type = "forbidden"
 source_modules = [
-    "spotify_web_player_api.cli",
-    "spotify_web_player_api.spotify.*.cli",
+    "spotify_web_player_api.models",
+    "spotify_web_player_api.enums",
+    "spotify_web_player_api.*.models",
 ]
 forbidden_modules = [
-    "spotify_web_player_api.infrastructure.spotify_api.authentication",
-    "spotify_web_player_api.infrastructure.spotify_api.client",
-    "spotify_web_player_api.infrastructure.spotify_api.connect_client",
+    "httpx",
+    "websockets",
+    "spotify_web_player_api.authentication",
+    "spotify_web_player_api.client",
+    "spotify_web_player_api.*.service",
 ]
-allow_indirect_imports = "true"
-broken_contract_guidance = """
-A command imported a client. A command parses its input, calls one service method through `render_use_case` and
-prints the answer; the service owns the client."""
 
 [[tool.importlinter.contracts]]
-name = "Domains under spotify_web_player_api.spotify import each other without cycles"
-type = "acyclic_siblings"
-ancestors = ["spotify_web_player_api.spotify"]
-broken_contract_guidance = """
-Two domains import each other. Let a third, higher domain own the orchestration, or move the shared part down."""
+name = "The library works without the command line"
+type = "forbidden"
+source_modules = [
+    "spotify_web_player_api.authentication",
+    "spotify_web_player_api.client",
+    "spotify_web_player_api.models",
+    "spotify_web_player_api.enums",
+    "spotify_web_player_api.*.models",
+    "spotify_web_player_api.*.service",
+]
+forbidden_modules = [
+    "typer",
+    "uvloop",
+    "spotify_web_player_api.cli",
+    "spotify_web_player_api.command",
+    "spotify_web_player_api.*.cli",
+]
