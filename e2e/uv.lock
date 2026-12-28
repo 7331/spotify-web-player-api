@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.15.*"
 
 [options]
@@ -206,6 +206,7 @@ source = { editable = "../backend" }
 dependencies = [
     { name = "httpx", extra = ["http2"] },
     { name = "pydantic" },
+    { name = "pydantic-core" },
     { name = "websockets" },
 ]
 
@@ -213,6 +214,7 @@ dependencies = [
 requires-dist = [
     { name = "httpx", extras = ["http2"], specifier = ">=0.28.1" },
     { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "pydantic-core", specifier = ">=2.50.5" },
     { name = "typer", marker = "extra == 'cli'", specifier = ">=0.27.3" },
     { name = "uvloop", marker = "extra == 'cli'", specifier = ">=0.23.0" },
     { name = "websockets", specifier = ">=15.0" },

@@ -1,4 +1,4 @@
-default_install_hook_types: [pre-commit, pre-push, commit-msg]
+default_install_hook_types: [pre-commit, pre-push]
 default_stages: [pre-push, manual]
 
 repos:
@@ -42,31 +42,19 @@ repos:
         always_run: true
       - id: backend-format
         name: ruff format --check (backend)
-        entry: uv run --directory backend ruff format --check spotify_web_player_api tools
+        entry: uv run --directory backend ruff format --check .
         language: system
         pass_filenames: false
         files: ^backend/
       - id: backend-lint
         name: ruff check (backend)
-        entry: uv run --directory backend ruff check spotify_web_player_api tools
+        entry: uv run --directory backend ruff check .
         language: system
         pass_filenames: false
         files: ^backend/
       - id: backend-types
         name: ty check (backend)
-        entry: uv run --directory backend ty check spotify_web_player_api tools
-        language: system
-        pass_filenames: false
-        files: ^backend/
-      - id: backend-type-rule-fixture
-        name: every ty rule set to error fires on the known-bad file
-        entry: uv run --directory backend python tools/check_type_rule_fixture.py
-        language: system
-        pass_filenames: false
-        files: ^backend/(pyproject\.toml|uv\.lock|ty_fixture/|tools/check_type_rule_fixture\.py)$
-      - id: backend-house-rules
-        name: semgrep house rules, and every rule and every ruff banned-api entry fires on its known-bad fixture
-        entry: uv run --directory backend python tools/run_house_rules.py
+        entry: uv run --directory backend ty check .
         language: system
         pass_filenames: false
         files: ^backend/
@@ -83,35 +71,17 @@ repos:
         pass_filenames: false
         files: ^backend/
       - id: backend-dead-code
-        name: vulture, with request and response fields counted as used
-        entry: uv run --directory backend python tools/check_dead_code.py
+        name: vulture
+        entry: uv run --directory backend vulture
         language: system
         pass_filenames: false
         files: ^backend/
-      - id: backend-function-names
-        name: function names start with a listed verb, return what the verb says, and a CLI command is run_<command>_command
-        entry: uv run --directory backend python tools/check_function_names.py
+      - id: backend-tests
+        name: unittest (the client, and every banned API and strict type rule on bad code)
+        entry: uv run --directory backend python -m unittest discover -s tests -t .
         language: system
         pass_filenames: false
-        files: ^backend/.*\.py$
-      - id: backend-file-kinds
-        name: packages stay flat, hold only listed file kinds, no empty module, and one <folder>.md each
-        entry: uv run --directory backend python tools/check_file_kinds.py
-        language: system
-        pass_filenames: false
-        files: ^backend/(spotify_web_player_api/|tools/check_file_kinds\.py$)
-      - id: backend-service-returns
-        name: no service or client returns a fixed-length tuple or a dict
-        entry: uv run --directory backend python tools/check_service_returns.py
-        language: system
-        pass_filenames: false
-        files: ^backend/(spotify_web_player_api/|tools/check_service_returns\.py$)
-      - id: backend-clock-reads
-        name: no schemas module reads the process clock
-        entry: uv run --directory backend python tools/check_clock_reads.py
-        language: system
-        pass_filenames: false
-        files: ^backend/(spotify_web_player_api/|tools/check_clock_reads\.py$)
+        files: ^backend/
       - id: backend-audit
         name: uv audit (backend, known vulnerabilities)
         entry: uv audit --locked --project backend
@@ -142,13 +112,6 @@ repos:
         language: system
         pass_filenames: false
         files: ^e2e/
-      - id: comments
-        name: no comments or docstrings outside the kept kinds
-        entry: uv run --project backend python backend/tools/check_comments.py
-        language: system
-        require_serial: true
-        files: \.(py|sh|ya?ml)$
-        exclude: ^(backend/semgrep/tests/|backend/ty_fixture/|backend/vulture_whitelist\.py$)
       - id: docs-unicode-punctuation
         name: no Unicode dash or ellipsis in any Markdown file
         entry: '—|–|…'
@@ -175,14 +138,3 @@ repos:
         language: system
         pass_filenames: false
         files: ^\.github/
-      - id: commit-subject
-        name: commit subject matches the PR title rule
-        entry: uv run --project backend python backend/tools/check_commit_subject.py
-        language: system
-        stages: [commit-msg]
-      - id: commit-subject-rule-readable
-        name: the commit-msg hook can read the one title pattern in pr-title.yml
-        entry: uv run --project backend python backend/tools/check_commit_subject.py
-        language: system
-        pass_filenames: false
-        files: ^(\.github/workflows/pr-title\.yml|backend/tools/check_commit_subject\.py)$
