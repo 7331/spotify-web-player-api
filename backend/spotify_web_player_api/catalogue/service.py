@@ -3,14 +3,15 @@ from pydantic import AliasPath, TypeAdapter
 from spotify_web_player_api.catalogue.models import (
     AlbumDetails,
     AlbumTrack,
-    AlbumTrackEntry,
     ArtistDetails,
     PlaylistDetails,
     PlaylistItem,
+    SearchEntry,
     SearchReply,
     SearchResults,
     TrackContributor,
     TrackDetails,
+    TrackEntry,
 )
 from spotify_web_player_api.client import SpotifyClient
 from spotify_web_player_api.enums import SpotifyResourceKind
@@ -24,6 +25,10 @@ class CatalogueService:
         self.spotify_client = spotify_client
 
     async def search(self, query: str, *, limit: int = 10) -> SearchResults:
+        if not query.strip():
+            raise ValueError("Enter search text")
+        if not 1 <= limit <= 50:
+            raise ValueError("Search limit must be between 1 and 50")
         reply = await self.spotify_client.send_query(
             "searchDesktop",
             variables={
@@ -43,11 +48,14 @@ class CatalogueService:
             value_type=TypeAdapter(SearchReply),
         )
         return SearchResults(
-            tracks=[entry.result for entry in reply.tracks if entry.result],
-            albums=[entry.result for entry in reply.albums if entry.result],
-            artists=[entry.result for entry in reply.artists if entry.result],
-            playlists=[entry.result for entry in reply.playlists if entry.result],
+            tracks=self.available_results(reply.tracks),
+            albums=self.available_results(reply.albums),
+            artists=self.available_results(reply.artists),
+            playlists=self.available_results(reply.playlists),
         )
+
+    def available_results[ResultT](self, entries: list[SearchEntry[ResultT]]) -> list[ResultT]:
+        return [result for entry in entries if (result := entry.result) is not None]
 
     async def fetch_resource[ResourceT](
         self, operation: str, *, uri: str, path: AliasPath, value_type: TypeAdapter[ResourceT]
@@ -98,7 +106,7 @@ class CatalogueService:
                 "limit": 100,
             },
             path=AliasPath("albumUnion", "tracksV2"),
-            page_type=TypeAdapter(Page[AlbumTrackEntry]),
+            page_type=TypeAdapter(Page[TrackEntry[AlbumTrack]]),
         )
         return [entry.track for entry in entries]
 
@@ -138,6 +146,8 @@ class CatalogueService:
             page_type=TypeAdapter(Page[PlaylistItem]),
             maximum_count=maximum_count,
         )
-        if any(item.content == OtherItem(typename="Track") for item in items):
-            raise ValueError("A track in this playlist no longer matches PlaylistTrack")
+        for item in items:
+            match item.content:
+                case OtherItem(typename="Track"):
+                    raise ValueError("A track in this playlist no longer matches PlaylistTrack")
         return items

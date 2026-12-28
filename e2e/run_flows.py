@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 import sys
 
-from pydantic import SecretStr, ValidationError
+from pydantic import SecretStr
 from spotify_web_player_api.authentication import WebPlayerAuthenticator
 from spotify_web_player_api.catalogue.models import PlaylistDetails, PlaylistTrack
 from spotify_web_player_api.catalogue.service import CatalogueService
@@ -90,7 +90,10 @@ async def run_album_flow(catalogue: CatalogueService, *, report: FlowReport) -> 
     album = await catalogue.fetch_album(ALBUM_LINK)
     report.require_check(
         "an album opens from a share link",
-        passed=album.name == "Discovery" and album.track_count == 14 and album.released_at is not None,
+        passed=album.name == "Discovery"
+        and album.track_count == 14
+        and album.released_at is not None
+        and bool(album.artists),
         detail=f"{album.name}, {album.track_count} tracks, released {album.released_at}, label {album.label}",
     )
     tracks = await catalogue.fetch_album_tracks(album.uri)
@@ -99,7 +102,7 @@ async def run_album_flow(catalogue: CatalogueService, *, report: FlowReport) -> 
         passed=len(tracks) == album.track_count
         and tracks[0].name == "One More Time"
         and [track.track_number for track in tracks] == list(range(1, album.track_count + 1)),
-        detail=f"{len(tracks)} tracks, first {tracks[0].name}, last {tracks[-1].name}",
+        detail=f"{len(tracks)} tracks, first {tracks[0].name}, last {tracks[-1].name}" if tracks else "no tracks",
     )
     artist = await catalogue.fetch_artist(album.artists[0].uri)
     report.record_check(
@@ -110,8 +113,7 @@ async def run_album_flow(catalogue: CatalogueService, *, report: FlowReport) -> 
     report.record_check(
         "the artist lists top tracks and releases",
         passed=bool(artist.top_tracks) and bool(artist.popular_releases),
-        detail=f"{len(artist.top_tracks)} top tracks, first {artist.top_tracks[0].track.name}; "
-        f"{len(artist.popular_releases)} releases, first {artist.popular_releases[0].name}",
+        detail=f"{len(artist.top_tracks)} top tracks, {len(artist.popular_releases)} releases",
     )
 
 
@@ -137,7 +139,7 @@ async def run_playlist_flow(catalogue: CatalogueService, *, report: FlowReport) 
     report.record_check(
         "the items are tracks with artists and an album",
         passed=bool(tracks) and all(track.artists and track.album.name for track in tracks),
-        detail=f"{len(tracks)} tracks, first {tracks[0].name} by {tracks[0].artists[0].name}",
+        detail=f"{len(tracks)} tracks",
     )
     first_items = await catalogue.fetch_playlist_items(playlist.uri, maximum_count=7)
     report.record_check(
@@ -231,35 +233,33 @@ async def run_library_flow(library: LibraryService, *, report: FlowReport) -> No
         ),
         detail=f"{len(liked_tracks)} liked tracks read",
     )
-    was_liked = await library.has_liked_track(TRACK_URI)
+    if await library.has_liked_track(TRACK_URI):
+        print("SKIP like check. The account already likes this track.", flush=True)
+        return
     await library.add_liked_tracks([TRACK_URI])
-    liked_after_adding = await library.has_liked_track(TRACK_URI)
-    await library.remove_liked_tracks([TRACK_URI])
+    try:
+        liked_after_adding = await library.has_liked_track(TRACK_URI)
+    finally:
+        await library.remove_liked_tracks([TRACK_URI])
     liked_after_removing = await library.has_liked_track(TRACK_URI)
-    if was_liked:
-        await library.add_liked_tracks([TRACK_URI])
     report.record_check(
         "a track is liked and unliked, and ends as it began",
-        passed=liked_after_adding
-        and not liked_after_removing
-        and await library.has_liked_track(TRACK_URI) == was_liked,
-        detail=f"liked before {was_liked}, after adding {liked_after_adding}, after removing {liked_after_removing}",
+        passed=liked_after_adding and not liked_after_removing,
+        detail=f"liked after adding {liked_after_adding}, after removing {liked_after_removing}",
     )
 
 
 async def find_playlist(catalogue: CatalogueService, *, playlist_uri: str) -> PlaylistDetails | None:
     try:
         return await catalogue.fetch_playlist(playlist_uri)
-    except LookupError, ValidationError:
+    except LookupError:
         return None
 
 
-async def run_playlist_editing_flow(spotify_client: SpotifyClient, *, report: FlowReport) -> None:
-    catalogue = CatalogueService(spotify_client=spotify_client)
-    library = LibraryService(spotify_client=spotify_client)
-    for leftover_playlist in await library.fetch_playlists():
-        if leftover_playlist.name.startswith(PLAYLIST_NAME) and leftover_playlist.can_edit_items:
-            await library.delete_playlist(leftover_playlist.uri)
+async def run_playlist_editing_flow(
+    library: LibraryService, *, catalogue: CatalogueService, report: FlowReport
+) -> None:
+    """Only the playlist URI returned by this run belongs to the test."""
     renamed_playlist_name = f"{PLAYLIST_NAME} renamed"
     track_uris = [TRACK_URI, "spotify:track:7MXVkk9YMctZqd1Srtv4MB"]
     playlist_uri = await library.create_playlist(PLAYLIST_NAME)
@@ -356,7 +356,9 @@ async def run_player_flow(player: PlayerService, *, report: FlowReport) -> None:
     sought = await player.fetch_playback()
     report.record_check(
         "the position moves",
-        passed=sought is not None and sought.state.position_milliseconds >= 60_000,
+        passed=sought is not None
+        and sought.state.position_milliseconds is not None
+        and sought.state.position_milliseconds >= 60_000,
         detail=str(sought.state.position_milliseconds if sought is not None else None),
     )
     await player.pause(device_id=device_id)
@@ -382,8 +384,11 @@ async def run_flows(report: FlowReport, *, session_cookie: SecretStr | None) -> 
         return
     async with open_httpx_client() as httpx_client:
         spotify_client = SpotifyClient(httpx_client=httpx_client, session_cookie=session_cookie)
-        await run_library_flow(LibraryService(spotify_client=spotify_client), report=report)
-        await run_playlist_editing_flow(spotify_client, report=report)
+        library = LibraryService(spotify_client=spotify_client)
+        await run_library_flow(library, report=report)
+        await run_playlist_editing_flow(
+            library, catalogue=CatalogueService(spotify_client=spotify_client), report=report
+        )
         await run_player_flow(PlayerService(spotify_client=spotify_client), report=report)
 
 

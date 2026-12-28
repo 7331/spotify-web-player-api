@@ -21,9 +21,26 @@ class LibraryService:
         self.spotify_client = spotify_client
 
     def resolve_track_uris(self, references: Sequence[str]) -> list[JsonValue]:
+        if not references:
+            raise ValueError("Supply at least one track")
         return [
             self.spotify_client.resolve_uri(reference, kinds=[SpotifyResourceKind.TRACK]) for reference in references
         ]
+
+    def build_playlist_change(self, *, name: str | None, description: str | None = None) -> dict[str, JsonValue]:
+        values: dict[str, JsonValue] = {}
+        if name is not None:
+            if not name.strip():
+                raise ValueError("A playlist name cannot be blank")
+            values["name"] = name
+        if description is not None:
+            values["description"] = description
+        if not values:
+            raise ValueError("Supply a playlist name or description")
+        return {
+            "kind": "UPDATE_LIST_ATTRIBUTES",
+            "updateListAttributes": {"newAttributes": {"values": values}},
+        }
 
     async def send_changes(self, path: str, *, operation: dict[str, JsonValue]) -> None:
         response = await self.spotify_client.send(
@@ -73,18 +90,12 @@ class LibraryService:
 
         Spotify needs a moment before the new playlist can be read, so it isn't read back here.
         """
+        change = self.build_playlist_change(name=name)
         profile = await self.fetch_profile()
         response = await self.spotify_client.send(
             method="POST",
             url="https://spclient.wg.spotify.com/playlist/v2/playlist",
-            body={
-                "ops": [
-                    {
-                        "kind": "UPDATE_LIST_ATTRIBUTES",
-                        "updateListAttributes": {"newAttributes": {"values": {"name": name}}},
-                    }
-                ]
-            },
+            body={"ops": [change]},
         )
         playlist_uri = TypeAdapter(str).validate_python(from_json(response.content).get("uri"))
         added_at_milliseconds = int(datetime.now(UTC).timestamp() * 1000)
@@ -103,15 +114,9 @@ class LibraryService:
     async def update_playlist(self, reference: str, *, name: str | None = None, description: str | None = None) -> None:
         """Changes what you pass and leaves the rest as it is."""
         playlist_uri = self.spotify_client.resolve_uri(reference, kinds=[SpotifyResourceKind.PLAYLIST])
-        attributes = {"name": name, "description": description}
         await self.send_changes(
             f"playlist/{playlist_uri.rpartition(':')[2]}",
-            operation={
-                "kind": "UPDATE_LIST_ATTRIBUTES",
-                "updateListAttributes": {
-                    "newAttributes": {"values": {key: value for key, value in attributes.items() if value is not None}}
-                },
-            },
+            operation=self.build_playlist_change(name=name, description=description),
         )
 
     async def delete_playlist(self, reference: str) -> None:
@@ -137,6 +142,11 @@ class LibraryService:
 
     async def remove_playlist_items(self, reference: str, *, uids: Sequence[str]) -> None:
         """Takes the `uid` of a playlist item, not a track URI, because one track can be in a playlist twice."""
+        match uids:
+            case str():
+                raise ValueError("Wrap a single playlist item identifier in a list")
+        if not uids or any(not uid.strip() for uid in uids):
+            raise ValueError("Supply at least one playlist item identifier and leave none blank")
         await self.spotify_client.send_query(
             "removeFromPlaylist",
             variables={
@@ -155,8 +165,10 @@ class LibraryService:
             page_type=TypeAdapter(Page[LikedTrackEntry]),
             maximum_count=maximum_count,
         )
-        if any(entry.content == OtherItem(typename="Track") for entry in entries):
-            raise ValueError("A liked track no longer matches LikedTrack")
+        for entry in entries:
+            match entry.content:
+                case OtherItem(typename="Track"):
+                    raise ValueError("A liked track no longer matches LikedTrack")
         return entries
 
     async def has_liked_track(self, reference: str) -> bool:

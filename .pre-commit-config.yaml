@@ -112,6 +112,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^e2e/
+      - id: flow-cleanup-tests
+        name: unittest (offline flow cleanup)
+        entry: uv run --directory e2e python -m unittest test_run_flows
+        language: system
+        pass_filenames: false
+        files: ^(backend|e2e)/
       - id: docs-unicode-punctuation
         name: no Unicode dash or ellipsis in any Markdown file
         entry: '—|–|…'

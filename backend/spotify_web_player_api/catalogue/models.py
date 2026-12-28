@@ -7,6 +7,7 @@ from spotify_web_player_api.models import (
     AlbumReference,
     ArtistReference,
     Image,
+    NumberedTrack,
     OtherItem,
     PlaylistReference,
     SpotifyModel,
@@ -19,9 +20,12 @@ class SearchTrack(Track):
     album: AlbumReference = Field(validation_alias="albumOfTrack")
 
 
-class SearchAlbum(AlbumReference):
+class AlbumSummary(AlbumReference):
     album_type: str = Field(validation_alias="type")
     release_year: int | None = Field(default=None, validation_alias=AliasPath("date", "year"))
+
+
+class SearchAlbum(AlbumSummary):
     is_playable: bool = Field(validation_alias=AliasPath("playability", "playable"))
     artists: list[ArtistReference] = Field(validation_alias=AliasPath("artists", "items"))
 
@@ -32,7 +36,7 @@ class SearchArtist(ArtistReference):
 
 
 class SearchEntry[ResultT](SpotifyModel):
-    result: ResultT | None = Field(default=None, validation_alias=AliasChoices("data", AliasPath("item", "data")))
+    result: ResultT | None = Field(validation_alias=AliasChoices("data", AliasPath("item", "data")))
 
 
 class SearchReply(SpotifyModel):
@@ -69,22 +73,18 @@ class TrackDetails(SpotifyModel):
     album: TrackAlbum = Field(validation_alias="albumOfTrack")
 
 
-class AlbumTrack(Track):
+class AlbumTrack(NumberedTrack):
     uri: str
-    track_number: int
-    disc_number: int
     play_count: int | None = Field(default=None, validation_alias="playcount")
 
 
-class AlbumTrackEntry(SpotifyModel):
-    track: AlbumTrack
+class TrackEntry[TrackT: Track](SpotifyModel):
+    track: TrackT
 
 
-class AlbumDetails(AlbumReference):
+class AlbumDetails(TrackAlbum):
     typename: Literal["Album"] = Field(validation_alias="__typename")
-    album_type: str = Field(validation_alias="type")
     label: str | None = None
-    released_at: datetime | None = Field(default=None, validation_alias=AliasPath("date", "isoString"))
     is_playable: bool = Field(validation_alias=AliasPath("playability", "playable"))
     share_url: str = Field(validation_alias=AliasPath("sharingInfo", "shareUrl"))
     artists: list[ArtistReference] = Field(validation_alias=AliasPath("artists", "items"))
@@ -98,14 +98,8 @@ class ArtistTopTrack(Track):
     cover_images: list[Image] = Field(default=[], validation_alias=AliasPath("albumOfTrack", "coverArt", "sources"))
 
 
-class ArtistTopTrackEntry(SpotifyModel):
-    track: ArtistTopTrack
-
-
-class ArtistRelease(AlbumReference):
-    album_type: str = Field(validation_alias="type")
+class ArtistRelease(AlbumSummary):
     label: str | None = None
-    release_year: int | None = Field(default=None, validation_alias=AliasPath("date", "year"))
     track_count: int = Field(validation_alias=AliasPath("tracks", "totalCount"))
 
 
@@ -116,7 +110,9 @@ class ArtistDetails(SearchArtist):
     monthly_listener_count: int | None = Field(default=None, validation_alias=AliasPath("stats", "monthlyListeners"))
     world_rank: int | None = Field(default=None, validation_alias=AliasPath("stats", "worldRank"))
     share_url: str = Field(validation_alias=AliasPath("sharingInfo", "shareUrl"))
-    top_tracks: list[ArtistTopTrackEntry] = Field(validation_alias=AliasPath("discography", "topTracks", "items"))
+    top_tracks: list[TrackEntry[ArtistTopTrack]] = Field(
+        validation_alias=AliasPath("discography", "topTracks", "items")
+    )
     popular_releases: list[ArtistRelease] = Field(
         validation_alias=AliasPath("discography", "popularReleasesAlbums", "items")
     )

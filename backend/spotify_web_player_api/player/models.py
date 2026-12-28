@@ -8,7 +8,7 @@ class ConnectDevice(SpotifyModel):
     name: str
     device_type: str
     can_play: bool = False
-    volume: int = 0
+    volume: int | None = None
 
 
 class ConnectPlayerState(SpotifyModel):
@@ -16,8 +16,8 @@ class ConnectPlayerState(SpotifyModel):
     context_uri: str | None = None
     is_playing: bool = False
     is_paused: bool = False
-    position_milliseconds: int = Field(default=0, validation_alias="position_as_of_timestamp")
-    duration_milliseconds: int = Field(default=0, validation_alias="duration")
+    position_milliseconds: int | None = Field(default=None, validation_alias="position_as_of_timestamp")
+    duration_milliseconds: int | None = Field(default=None, validation_alias="duration")
 
 
 class ConnectCluster(SpotifyModel):

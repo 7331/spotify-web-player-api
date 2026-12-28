@@ -94,6 +94,10 @@ DRM-protected. Without `device_id` a command goes to the device that is playing,
 command returns once Spotify accepted it, not once the device obeyed: a browser tab nobody has clicked in accepts
 `play` and stays silent.
 
+An unreported device volume, playback position or duration is `None` (`null` in CLI output). An explicit zero stays zero.
+Search accepts a nonblank query and a limit of 1 to 50. For playlists and liked tracks, `maximum_count`
+must be positive. Omit it to read the entire list.
+
 Errors are the ones Python, HTTPX, Pydantic and websockets already have:
 
 - `httpx.HTTPStatusError`: Spotify answered with an error. `error.response.status_code` says which, and on a 429
@@ -104,8 +108,8 @@ Errors are the ones Python, HTTPX, Pydantic and websockets already have:
 - `PermissionError`: the call needs a session cookie, or Spotify no longer accepts the one it got. It is an `OSError`, so
   catch it before one.
 - `pydantic.ValidationError`: Spotify's answer changed its shape and this package needs a fix. It is a `ValueError`.
-- `ValueError`: the reference is not a link, URI or identifier of the kind the method reads, the session cookie has a
-  space or line break in it, or a track or playlist inside a list no longer matches its model.
+- `ValueError` covers an invalid reference, a nonpositive item limit, an empty playlist update, an invalid seek
+  position or volume, and malformed list entries. A session cookie containing a space or line break also raises it.
 - `RuntimeError`: a list ended before its total, which is worth one retry, Spotify answered a query without data, or the
   web player page or script changed and this package needs a fix.
 - `websockets.exceptions.WebSocketException`, `OSError` or `TimeoutError`: the player connection failed.
