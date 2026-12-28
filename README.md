@@ -5,7 +5,7 @@ public playlists and track credits need no login, developer app or API key. One 
 playlist editing and remote control of your Spotify devices.
 
 Derived from [Aran404/SpotAPI](https://github.com/Aran404/SpotAPI) at commit `a227b2d`. Licensed GPL-3.0-only, like its
-source. `BACKEND-API.md` describes how the code is put together, and `AGENTS.md` how to change it.
+source. `BACKEND-API.md` describes how the code is put together.
 
 ## Use it in an app
 
