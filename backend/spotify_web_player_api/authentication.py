@@ -8,7 +8,7 @@ from typing import Final
 import uuid
 
 import httpx
-from pydantic import SecretStr, TypeAdapter
+from pydantic import AliasPath, SecretStr, TypeAdapter
 from pydantic_core import from_json
 
 from spotify_web_player_api.models import WebPlayerBuild, WebPlayerSession
@@ -160,7 +160,7 @@ class WebPlayerAuthenticator:
         return WebPlayerSession(
             build=build,
             access_token=access_reply.get("accessToken"),
-            client_token=from_json(client_response.content).get("granted_token", {}).get("token"),
+            client_token=AliasPath("granted_token", "token").search_dict_for_path(from_json(client_response.content)),
             expires_at=access_reply.get("accessTokenExpirationTimestampMs"),
         )
 
