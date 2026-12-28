@@ -72,23 +72,33 @@ class PlayerService:
             case _:
                 raise LookupError("No device is playing; name one of the online devices")
 
-    async def send_command(
-        self, endpoint: str, *, device_id: str | None, options: dict[str, JsonValue] | None = None
-    ) -> None:
+    async def send_to_device(
+        self, path: str, *, method: str, device_id: str | None, body: dict[str, JsonValue]
+    ) -> httpx.Response:
         controller_id = secrets.token_hex(20)
         async with self.open_connection(controller_id) as cluster:
             target_id = self.choose_device_id(cluster, device_id=device_id)
-            logging_parameters: JsonValue = {
-                "page_instance_ids": [],
-                "interaction_ids": [],
-                "command_id": secrets.token_hex(16),
-            }
-            response = await self.spotify_client.send(
-                method="POST",
-                url=f"https://spclient.wg.spotify.com/connect-state/v1/player/command/from/{controller_id}/to/{target_id}",
-                body={"command": {"endpoint": endpoint, "logging_params": logging_parameters, **(options or {})}},
+            return await self.spotify_client.send(
+                method=method,
+                url=f"https://spclient.wg.spotify.com/connect-state/v1/{path}/from/{controller_id}/to/{target_id}",
+                body=body,
             )
-            TypeAdapter(str).validate_python(from_json(response.content).get("ack_id"))
+
+    async def send_command(
+        self, endpoint: str, *, device_id: str | None, options: dict[str, JsonValue] | None = None
+    ) -> None:
+        logging_parameters: JsonValue = {
+            "page_instance_ids": [],
+            "interaction_ids": [],
+            "command_id": secrets.token_hex(16),
+        }
+        response = await self.send_to_device(
+            "player/command",
+            method="POST",
+            device_id=device_id,
+            body={"command": {"endpoint": endpoint, "logging_params": logging_parameters, **(options or {})}},
+        )
+        TypeAdapter(str).validate_python(from_json(response.content).get("ack_id"))
 
     async def fetch_devices(self) -> list[ConnectDevice]:
         async with self.open_connection(secrets.token_hex(20)) as cluster:
@@ -97,8 +107,11 @@ class PlayerService:
     async def fetch_playback(self) -> Playback | None:
         """What is playing and where, or None when nothing is."""
         async with self.open_connection(secrets.token_hex(20)) as cluster:
-            device = cluster.devices.get(cluster.active_device_id or "")
-            if device is None or cluster.player_state is None:
+            if (
+                cluster.active_device_id is None
+                or cluster.player_state is None
+                or (device := cluster.devices.get(cluster.active_device_id)) is None
+            ):
                 return None
             return Playback(device=device, state=cluster.player_state)
 
@@ -135,11 +148,9 @@ class PlayerService:
         )
 
     async def set_volume(self, volume_percent: int, *, device_id: str | None = None) -> None:
-        controller_id = secrets.token_hex(20)
-        async with self.open_connection(controller_id) as cluster:
-            target_id = self.choose_device_id(cluster, device_id=device_id)
-            await self.spotify_client.send(
-                method="PUT",
-                url=f"https://spclient.wg.spotify.com/connect-state/v1/connect/volume/from/{controller_id}/to/{target_id}",
-                body={"volume": round(volume_percent * 65535 / 100)},
-            )
+        await self.send_to_device(
+            "connect/volume",
+            method="PUT",
+            device_id=device_id,
+            body={"volume": round(volume_percent * 65535 / 100)},
+        )

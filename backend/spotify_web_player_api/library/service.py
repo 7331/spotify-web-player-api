@@ -1,8 +1,11 @@
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Literal
+from urllib.parse import quote
 import uuid
 
-from pydantic import AliasPath, TypeAdapter
+from pydantic import AliasPath, JsonValue, TypeAdapter
+from pydantic_core import from_json
 
 from spotify_web_player_api.client import SpotifyClient
 from spotify_web_player_api.enums import SpotifyResourceKind
@@ -16,6 +19,19 @@ class LibraryService:
     def __init__(self, *, spotify_client: SpotifyClient) -> None:
         spotify_client.require_session_cookie()
         self.spotify_client = spotify_client
+
+    def resolve_track_uris(self, references: Sequence[str]) -> list[JsonValue]:
+        return [
+            self.spotify_client.resolve_uri(reference, kinds=[SpotifyResourceKind.TRACK]) for reference in references
+        ]
+
+    async def send_changes(self, path: str, *, operation: dict[str, JsonValue]) -> None:
+        response = await self.spotify_client.send(
+            method="POST",
+            url=f"https://spclient.wg.spotify.com/playlist/v2/{path}/changes",
+            body={"deltas": [{"ops": [operation], "info": {"source": {"client": "WEBPLAYER"}}}]},
+        )
+        TypeAdapter(str).validate_python(from_json(response.content).get("revision"))
 
     async def fetch_profile(self) -> UserReference:
         return await self.spotify_client.send_query(
@@ -52,6 +68,85 @@ class LibraryService:
                     raise ValueError("A playlist in this library no longer matches LibraryPlaylist")
         return playlists
 
+    async def create_playlist(self, name: str) -> str:
+        """Makes a private playlist, puts it in your library and gives you its URI.
+
+        Spotify needs a moment before the new playlist can be read, so it isn't read back here.
+        """
+        profile = await self.fetch_profile()
+        response = await self.spotify_client.send(
+            method="POST",
+            url="https://spclient.wg.spotify.com/playlist/v2/playlist",
+            body={
+                "ops": [
+                    {
+                        "kind": "UPDATE_LIST_ATTRIBUTES",
+                        "updateListAttributes": {"newAttributes": {"values": {"name": name}}},
+                    }
+                ]
+            },
+        )
+        playlist_uri = TypeAdapter(str).validate_python(from_json(response.content).get("uri"))
+        added_at_milliseconds = int(datetime.now(UTC).timestamp() * 1000)
+        await self.send_changes(
+            f"user/{quote(profile.username, safe='')}/rootlist",
+            operation={
+                "kind": "ADD",
+                "add": {
+                    "items": [{"uri": playlist_uri, "attributes": {"timestamp": str(added_at_milliseconds)}}],
+                    "addFirst": True,
+                },
+            },
+        )
+        return playlist_uri
+
+    async def update_playlist(self, reference: str, *, name: str | None = None, description: str | None = None) -> None:
+        """Changes what you pass and leaves the rest as it is."""
+        playlist_uri = self.spotify_client.resolve_uri(reference, kinds=[SpotifyResourceKind.PLAYLIST])
+        attributes = {"name": name, "description": description}
+        await self.send_changes(
+            f"playlist/{playlist_uri.rpartition(':')[2]}",
+            operation={
+                "kind": "UPDATE_LIST_ATTRIBUTES",
+                "updateListAttributes": {
+                    "newAttributes": {"values": {key: value for key, value in attributes.items() if value is not None}}
+                },
+            },
+        )
+
+    async def delete_playlist(self, reference: str) -> None:
+        """Takes the playlist out of your library, which is all that Spotify's own delete button does."""
+        playlist_uri = self.spotify_client.resolve_uri(reference, kinds=[SpotifyResourceKind.PLAYLIST])
+        profile = await self.fetch_profile()
+        await self.send_changes(
+            f"user/{quote(profile.username, safe='')}/rootlist",
+            operation={"kind": "REM", "rem": {"items": [{"uri": playlist_uri}], "itemsAsKey": True}},
+        )
+
+    async def add_playlist_tracks(self, reference: str, *, track_references: Sequence[str]) -> None:
+        await self.spotify_client.send_query(
+            "addToPlaylist",
+            variables={
+                "playlistItemUris": self.resolve_track_uris(track_references),
+                "playlistUri": self.spotify_client.resolve_uri(reference, kinds=[SpotifyResourceKind.PLAYLIST]),
+                "newPosition": {"moveType": "BOTTOM_OF_PLAYLIST", "fromUid": None},
+            },
+            path=AliasPath("addItemsToPlaylist", "__typename"),
+            value_type=TypeAdapter(Literal["AddItemsToPlaylistPayload"]),
+        )
+
+    async def remove_playlist_items(self, reference: str, *, uids: Sequence[str]) -> None:
+        """Takes the `uid` of a playlist item, not a track URI, because one track can be in a playlist twice."""
+        await self.spotify_client.send_query(
+            "removeFromPlaylist",
+            variables={
+                "uids": [*uids],
+                "playlistUri": self.spotify_client.resolve_uri(reference, kinds=[SpotifyResourceKind.PLAYLIST]),
+            },
+            path=AliasPath("removeItemsFromPlaylist", "__typename"),
+            value_type=TypeAdapter(Literal["RemoveItemsFromPlaylistPayload"]),
+        )
+
     async def fetch_liked_tracks(self, *, maximum_count: int | None = None) -> list[LikedTrackEntry]:
         entries = await self.spotify_client.fetch_pages(
             "fetchLibraryTracks",
@@ -67,7 +162,7 @@ class LibraryService:
     async def has_liked_track(self, reference: str) -> bool:
         return await self.spotify_client.send_query(
             "areEntitiesInLibrary",
-            variables={"uris": [self.spotify_client.resolve_uri(reference, kinds=[SpotifyResourceKind.TRACK])]},
+            variables={"uris": self.resolve_track_uris([reference])},
             path=AliasPath("lookup", 0, "data", "saved"),
             value_type=TypeAdapter(bool),
         )
@@ -75,13 +170,7 @@ class LibraryService:
     async def add_liked_tracks(self, references: Sequence[str]) -> None:
         await self.spotify_client.send_query(
             "addToLibrary",
-            variables={
-                "libraryItemUris": [
-                    self.spotify_client.resolve_uri(reference, kinds=[SpotifyResourceKind.TRACK])
-                    for reference in references
-                ],
-                "interactionId": str(uuid.uuid4()),
-            },
+            variables={"libraryItemUris": self.resolve_track_uris(references), "interactionId": str(uuid.uuid4())},
             path=AliasPath("addLibraryItems", "__typename"),
             value_type=TypeAdapter(Literal["AddLibraryItemsResponse"]),
         )
@@ -89,12 +178,7 @@ class LibraryService:
     async def remove_liked_tracks(self, references: Sequence[str]) -> None:
         await self.spotify_client.send_query(
             "removeFromLibrary",
-            variables={
-                "libraryItemUris": [
-                    self.spotify_client.resolve_uri(reference, kinds=[SpotifyResourceKind.TRACK])
-                    for reference in references
-                ]
-            },
+            variables={"libraryItemUris": self.resolve_track_uris(references)},
             path=AliasPath("removeLibraryItems", "__typename"),
             value_type=TypeAdapter(Literal["RemoveLibraryItemsResponse"]),
         )

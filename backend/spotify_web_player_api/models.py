@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import AliasPath, BaseModel, ConfigDict, Field, SecretStr
+from pydantic import AliasChoices, AliasPath, BaseModel, ConfigDict, Field, SecretStr
 from pydantic.alias_generators import to_camel
 
 
@@ -49,6 +49,28 @@ class AlbumReference(SpotifyModel):
     uri: str
     name: str
     cover_images: list[Image] = Field(default=[], validation_alias=AliasPath("coverArt", "sources"))
+
+
+class PlaylistReference(SpotifyModel):
+    uri: str
+    name: str
+    description: str
+    owner: UserReference = Field(validation_alias=AliasPath("ownerV2", "data"))
+    cover_images: list[Image] = Field(default=[], validation_alias=AliasPath("images", "items", 0, "sources"))
+
+
+class Track(SpotifyModel):
+    """What every list of tracks says about a track."""
+
+    name: str
+    duration_milliseconds: int = Field(
+        validation_alias=AliasChoices(
+            AliasPath("duration", "totalMilliseconds"), AliasPath("trackDuration", "totalMilliseconds")
+        )
+    )
+    content_rating: str = Field(validation_alias=AliasPath("contentRating", "label"))
+    is_playable: bool = Field(validation_alias=AliasPath("playability", "playable"))
+    artists: list[ArtistReference] = Field(validation_alias=AliasPath("artists", "items"))
 
 
 class OtherItem(SpotifyModel):
