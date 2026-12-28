@@ -71,14 +71,14 @@ class WebPlayerAuthenticator:
             raise RuntimeError("The web player page no longer carries its configuration and main script")
         script = await self.download(script_url[1])
         secrets = {int(match["version"]): match["secret"] for match in ONE_TIME_PASSWORD_SECRET.finditer(script)}
-        chunk_loader = CHUNK_LOADER.search(script)
-        if chunk_loader is None or not secrets:
+        if (chunk_loader := CHUNK_LOADER.search(script)) is None or not secrets:
             raise RuntimeError("The web player script no longer carries its chunk list and one-time password secret")
+        newest_version = max(secrets)
         chunk_names = dict(CHUNK_MAP_ENTRY.findall(chunk_loader["names"]))
         return WebPlayerBuild(
             client_version=from_json(base64.b64decode(configuration[1])).get("clientVersion"),
-            one_time_password_secret=SecretStr(secrets[max(secrets)]),
-            one_time_password_version=max(secrets),
+            one_time_password_secret=SecretStr(secrets[newest_version]),
+            one_time_password_version=newest_version,
             query_hashes=dict(QUERY_HASH.findall(script)),
             chunk_urls=[
                 f"https://open.spotifycdn.com/cdn/build/web-player/{chunk_names.get(number, number)}.{chunk_hash}.js"
