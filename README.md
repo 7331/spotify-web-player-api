@@ -81,7 +81,7 @@ from the browser is needed. It is a login: keep it in your app's secrets, never 
 | `delete_playlist(reference)` | removes the playlist from your library |
 | `PlayerService.fetch_devices()` | `list[ConnectDevice]`: the Spotify apps and speakers that are online; `volume` runs from 0 to 65535 |
 | `fetch_playback()` | `Playback` (device and state), or `None` when nothing is playing |
-| `play(reference, device_id=None)` | plays a track, album, artist or playlist on a device |
+| `play(reference, device_id=None)` | plays a track, album, artist or playlist on a device; a bare identifier counts as a track |
 | `pause()`, `resume()`, `skip_to_next()`, `skip_to_previous()` | each takes `device_id=None` |
 | `seek(position_milliseconds)`, `set_volume(volume_percent)` | each takes `device_id=None` |
 
@@ -133,7 +133,7 @@ cd backend
 uv run spotify-web-player-api search "daft punk" --limit 3
 uv run spotify-web-player-api track https://open.spotify.com/track/0DiWol3AO6WpXZgp0goxAV
 uv run spotify-web-player-api --session-cookie-file ~/.spotify-cookie my-playlists
-uv run spotify-web-player-api --session-cookie-file ~/.spotify-cookie play 37i9dQZF1DXcBWIGoYBM5M
+uv run spotify-web-player-api --session-cookie-file ~/.spotify-cookie play spotify:playlist:37i9dQZF1DXcBWIGoYBM5M
 ```
 
 - Public: `search`, `track`, `track-credits`, `album`, `album-tracks`, `artist`, `playlist`, `playlist-items`.
