@@ -22,8 +22,8 @@ import asyncio
 from pydantic import SecretStr
 from spotify_web_player_api.catalogue.service import CatalogueService
 from spotify_web_player_api.client import SpotifyClient, open_httpx_client
+from spotify_web_player_api.library.service import LibraryService
 from spotify_web_player_api.player.service import PlayerService
-from spotify_web_player_api.playlists.service import PlaylistService
 
 
 async def find_track_uri() -> str:
@@ -38,9 +38,9 @@ async def find_track_uri() -> str:
 async def play_in_new_playlist(track_uri: str, session_cookie: SecretStr) -> None:
     async with open_httpx_client() as httpx_client:
         spotify_client = SpotifyClient(httpx_client=httpx_client, session_cookie=session_cookie)
-        playlists = PlaylistService(spotify_client=spotify_client)
-        playlist_uri = await playlists.create_playlist("Road trip")
-        await playlists.add_tracks(playlist_uri, track_references=[track_uri])
+        library = LibraryService(spotify_client=spotify_client)
+        playlist_uri = await library.create_playlist("Road trip")
+        await library.add_playlist_tracks(playlist_uri, track_references=[track_uri])
         await PlayerService(spotify_client=spotify_client).play(playlist_uri)
 
 
@@ -74,10 +74,10 @@ from the browser is needed. It is a login: keep it in your app's secrets, never 
 | `fetch_liked_tracks(maximum_count=None)` | `list[LikedTrackEntry]`, newest first; `entry.content` is a `LikedTrack` or an `OtherItem` |
 | `has_liked_track(reference)` | `bool` |
 | `add_liked_tracks(references)`, `remove_liked_tracks(references)` | like and unlike |
-| `PlaylistService.create_playlist(name)` | creates a private playlist in your library, returns its URI |
+| `create_playlist(name)` | creates a private playlist in your library, returns its URI |
 | `update_playlist(reference, name=None, description=None)` | renames, sets the description |
-| `add_tracks(reference, track_references=[...])` | appends tracks |
-| `remove_items(reference, uids=[...])` | removes items by the `uid` from `fetch_playlist_items` |
+| `add_playlist_tracks(reference, track_references=[...])` | appends tracks |
+| `remove_playlist_items(reference, uids=[...])` | removes items by the `uid` from `fetch_playlist_items` |
 | `delete_playlist(reference)` | removes the playlist from your library |
 | `PlayerService.fetch_devices()` | `list[ConnectDevice]`: the Spotify apps and speakers that are online; `volume` runs from 0 to 65535 |
 | `fetch_playback()` | `Playback` (device and state), or `None` when nothing is playing |

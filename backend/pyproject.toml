@@ -86,7 +86,7 @@ force-sort-within-sections = true
 "pytest_httpx".msg = "Fake an HTTP API with httpx.MockTransport."
 
 [tool.ruff.lint.per-file-ignores]
-"spotify_web_player_api/**/cli.py" = ["PLR0917"]
+"spotify_web_player_api/cli.py" = ["PLR0917"]
 "tests/*" = ["PT009", "PT027", "S603"]
 
 [tool.ty.environment]
@@ -121,8 +121,7 @@ type = "layers"
 containers = ["spotify_web_player_api"]
 layers = [
     "cli",
-    "catalogue | library | playlists | player",
-    "command",
+    "catalogue | library | player",
     "client",
     "authentication",
     "models | enums",
@@ -159,6 +158,4 @@ forbidden_modules = [
     "typer",
     "uvloop",
     "spotify_web_player_api.cli",
-    "spotify_web_player_api.command",
-    "spotify_web_player_api.*.cli",
 ]

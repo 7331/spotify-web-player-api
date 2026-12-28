@@ -41,10 +41,10 @@ class SpotifyClient:
 
     def resolve_uri(self, reference: str, *, kinds: Sequence[SpotifyResourceKind]) -> str:
         """Takes a share link, a URI or a bare identifier. A bare identifier counts as the first kind."""
-        if BARE_IDENTIFIER.fullmatch(reference.strip()):
-            return f"spotify:{kinds[0]}:{reference.strip()}"
-        match = KIND_AND_IDENTIFIER.search(reference.strip())
-        if match is None or match["kind"] not in kinds:
+        reference = reference.strip()
+        if BARE_IDENTIFIER.fullmatch(reference):
+            return f"spotify:{kinds[0]}:{reference}"
+        if (match := KIND_AND_IDENTIFIER.search(reference)) is None or match["kind"] not in kinds:
             raise ValueError(f"Not a Spotify {' or '.join(kinds)} link, URI or identifier")
         return f"spotify:{match['kind']}:{match['identifier']}"
 
@@ -62,7 +62,11 @@ class SpotifyClient:
             session = await self.authenticator.fetch_session(operation=operation)
             if operation is not None:
                 query_hash = session.build.query_hashes[operation]
-                body = {**(body or {}), "extensions": {"persistedQuery": {"version": 1, "sha256Hash": query_hash}}}
+                body = {
+                    **(body or {}),
+                    "operationName": operation,
+                    "extensions": {"persistedQuery": {"version": 1, "sha256Hash": query_hash}},
+                }
             response = await self.authenticator.send(
                 self.httpx_client.build_request(
                     method,
@@ -92,7 +96,7 @@ class SpotifyClient:
         response = await self.send(
             method="POST",
             url="https://api-partner.spotify.com/pathfinder/v2/query",
-            body={"variables": variables, "operationName": operation},
+            body={"variables": variables},
             operation=operation,
         )
         if (data := from_json(response.content).get("data")) is None:

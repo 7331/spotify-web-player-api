@@ -71,7 +71,7 @@ Live on 2026-11-24, with httpx over HTTP/2 and a desktop Chrome user agent. No b
 - Player: the device list and an idle cluster were read live. `play` and a transfer to an idle browser tab answered
   200 with an `ack_id` and the tab stayed silent. No run has yet seen a device playing, so `ConnectPlayerState`'s
   fields and the effect of `play`, `pause`, `resume`, `skip`, `seek` and volume are taken from the source project and
-  unproven here. `e2e/player_flow.py` proves them once a device is playing.
+  unproven here. `run_player_flow` in `e2e/run_flows.py` proves them once a device is playing.
 - A playlist item's data is a `Track` in every item seen so far. Any other `__typename` (an episode, a removed
   track) parses as `OtherItem`. A `Track` that no longer matches the model raises.
 
