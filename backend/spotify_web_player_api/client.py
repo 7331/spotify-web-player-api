@@ -55,6 +55,7 @@ class SpotifyClient:
         url: str,
         body: dict[str, JsonValue] | None = None,
         operation: str | None = None,
+        variables: dict[str, JsonValue] | None = None,
         connection_id: str | None = None,
     ) -> httpx.Response:
         """A 401 or 412 means Spotify dropped the session and did nothing yet, so it signs in again and sends once more."""
@@ -63,7 +64,7 @@ class SpotifyClient:
             if operation is not None:
                 query_hash = session.build.query_hashes[operation]
                 body = {
-                    **(body or {}),
+                    "variables": variables,
                     "operationName": operation,
                     "extensions": {"persistedQuery": {"version": 1, "sha256Hash": query_hash}},
                 }
@@ -96,8 +97,8 @@ class SpotifyClient:
         response = await self.send(
             method="POST",
             url="https://api-partner.spotify.com/pathfinder/v2/query",
-            body={"variables": variables},
             operation=operation,
+            variables=variables,
         )
         if (data := from_json(response.content).get("data")) is None:
             raise RuntimeError("Spotify answered the query without data")

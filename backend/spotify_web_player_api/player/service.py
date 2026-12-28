@@ -84,9 +84,7 @@ class PlayerService:
                 body=body,
             )
 
-    async def send_command(
-        self, endpoint: str, *, device_id: str | None, options: dict[str, JsonValue] | None = None
-    ) -> None:
+    async def send_command(self, endpoint: str, *, device_id: str | None, **options: JsonValue) -> None:
         logging_parameters: JsonValue = {
             "page_instance_ids": [],
             "interaction_ids": [],
@@ -96,7 +94,7 @@ class PlayerService:
             "player/command",
             method="POST",
             device_id=device_id,
-            body={"command": {"endpoint": endpoint, "logging_params": logging_parameters, **(options or {})}},
+            body={"command": {"endpoint": endpoint, "logging_params": logging_parameters, **options}},
         )
         TypeAdapter(str).validate_python(from_json(response.content).get("ack_id"))
 
@@ -121,11 +119,9 @@ class PlayerService:
         await self.send_command(
             "play",
             device_id=device_id,
-            options={
-                "context": {"uri": uri, "url": f"context://{uri}", "metadata": {}},
-                "play_origin": {"feature_identifier": "harmony", "referrer_identifier": "your_library"},
-                "options": {"initially_paused": False, "seek_to": 0},
-            },
+            context={"uri": uri, "url": f"context://{uri}", "metadata": {}},
+            play_origin={"feature_identifier": "harmony", "referrer_identifier": "your_library"},
+            options={"initially_paused": False, "seek_to": 0},
         )
 
     async def pause(self, *, device_id: str | None = None) -> None:
@@ -144,7 +140,9 @@ class PlayerService:
         await self.send_command(
             "seek_to",
             device_id=device_id,
-            options={"value": position_milliseconds, "position": position_milliseconds, "relative": "beginning"},
+            value=position_milliseconds,
+            position=position_milliseconds,
+            relative="beginning",
         )
 
     async def set_volume(self, volume_percent: int, *, device_id: str | None = None) -> None:
