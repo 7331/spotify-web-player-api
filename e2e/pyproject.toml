@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "End-to-end flows of spotify-web-player-api against the live Spotify web player API"
 requires-python = ">=3.15,<3.16"
 dependencies = [
-    "spotify-web-player-api",
+    "spotify-web-player-api[cli]",
 ]
 
 [dependency-groups]

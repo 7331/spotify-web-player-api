@@ -10,19 +10,18 @@ backend/
     client.py                  open_httpx_client, and SpotifyClient: links to URIs, queries, paging, the resend
     authentication.py          WebPlayerAuthenticator: the web player's version, query hashes, tokens and session
     models.py enums.py         the base model, and what more than one domain reads
-    command.py cli.py          the typer entry point, and SpotifyCommand, which runs one command
+    cli.py                     the command line, every command in one file
     catalogue/                 public data: search, tracks, albums, artists, playlists, credits
-    library/                   signed in: the profile, your playlists, liked tracks
-    playlists/                 signed in: create, edit and delete playlists
+    library/                   signed in: the profile, your playlists and changes to them, liked tracks
     player/                    signed in: devices, playback state, remote control
-e2e/                           flows against live Spotify, run by hand
+e2e/run_flows.py               flows against live Spotify, run by hand
 ```
 
-A domain folder holds `service.py`, `models.py` when the domain has models of its own, and `cli.py`. Domains don't import each other. What two of them need sits on `SpotifyClient` or in the root `models.py`. Every `__init__.py` is empty, so an app imports from the module that defines a name. import-linter holds these boundaries.
+A domain folder holds `service.py` and `models.py`. Domains don't import each other. What two of them need sits on `SpotifyClient` or in the root `models.py`. Every `__init__.py` is empty, so an app imports from the module that defines a name. import-linter holds these boundaries.
 
 ## Using the parts
 
-The app opens the HTTPX client, builds one `SpotifyClient` on it and gives that to the services it needs. The services share its session. `LibraryService`, `PlaylistService` and `PlayerService` raise `PermissionError` when they are built without a session cookie, so no request leaves.
+The app opens the HTTPX client, builds one `SpotifyClient` on it and gives that to the services it needs. The services share its session. `LibraryService` and `PlayerService` raise `PermissionError` when they are built without a session cookie, so no request leaves.
 
 ## Adding an endpoint
 
@@ -30,8 +29,8 @@ The app opens the HTTPX client, builds one `SpotifyClient` on it and gives that 
 2. Turn the reference into a URI with `resolve_uri`. Everything after that line works with URIs.
 3. For a query the web player ships, call `send_query` with Spotify's operation name, the variables as a dict, the path to the part of the reply you want and its type. For a list, call `fetch_pages`.
 4. For any other address, call `send` with a dict and read the reply.
-5. Give the reply a model only when a caller gets it. A single value is read with its path and a `TypeAdapter`. Wire names appear only in aliases, and models ignore fields they don't name, because Spotify adds fields weekly.
-6. Add the command to the domain's `cli.py`.
+5. Give the reply a model only when a caller gets it. A single value is read with its path and a `TypeAdapter`. What several models share sits on `Track`, `AlbumReference` or `PlaylistReference` in the root `models.py`. Wire names appear only in aliases, and models ignore fields they don't name, because Spotify adds fields weekly.
+6. Add the command to `cli.py`.
 
 A change to the library or a playlist checks the `__typename`, `revision` or `ack_id` Spotify confirms it with. A reply without it raises.
 
