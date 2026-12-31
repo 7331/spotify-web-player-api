@@ -26,7 +26,7 @@ dev = [
     "import-linter>=2.17",
     "ruff>=0.17.6",
     "spotify-web-player-api[cli]",
-    "ty==0.0.109",
+    "ty==1.5.0",
     "vulture>=2.16",
 ]
 
