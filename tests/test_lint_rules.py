@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import tomllib
 from unittest import TestCase
 
-BACKEND_DIRECTORY = Path(__file__).parents[1]
+PROJECT_DIRECTORY = Path(__file__).parents[1]
 SOMETIMES_DEFINED = """
 import random
 
@@ -64,8 +64,8 @@ class LintRulesTest(TestCase):
 
     def read_findings(self, command: list[str], *, source: str | None = None) -> str:
         completed = subprocess.run(
-            [BACKEND_DIRECTORY / ".venv/bin" / command[0], *command[1:]],
-            cwd=BACKEND_DIRECTORY,
+            [PROJECT_DIRECTORY / ".venv/bin" / command[0], *command[1:]],
+            cwd=PROJECT_DIRECTORY,
             input=source,
             capture_output=True,
             text=True,
@@ -75,7 +75,7 @@ class LintRulesTest(TestCase):
         return completed.stdout
 
     def test_every_banned_api_is_reported(self) -> None:
-        project = tomllib.loads((BACKEND_DIRECTORY / "pyproject.toml").read_text())
+        project = tomllib.loads((PROJECT_DIRECTORY / "pyproject.toml").read_text())
         banned = set(project["tool"]["ruff"]["lint"]["flake8-tidy-imports"]["banned-api"])
         for path in banned:
             if "." in path:
@@ -88,9 +88,9 @@ class LintRulesTest(TestCase):
         self.assertEqual(set(re.findall(r"TID251 `([^`]+)` is banned", findings)), banned)
 
     def test_every_strict_type_rule_is_reported(self) -> None:
-        project = tomllib.loads((BACKEND_DIRECTORY / "pyproject.toml").read_text())
+        project = tomllib.loads((PROJECT_DIRECTORY / "pyproject.toml").read_text())
         rules = {name for name, level in project["tool"]["ty"]["rules"].items() if level == "error"}
-        with TemporaryDirectory(dir=BACKEND_DIRECTORY) as folder:
+        with TemporaryDirectory(dir=PROJECT_DIRECTORY) as folder:
             (Path(folder) / "incomplete.py").write_text(SOMETIMES_DEFINED)
             (Path(folder) / "sample.py").write_text(TYPE_ERRORS)
             findings = self.read_findings(

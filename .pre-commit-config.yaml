@@ -11,17 +11,15 @@ repos:
     hooks:
       - id: lint-fix
         name: ruff check --fix (changed files)
-        entry: uv run --project backend ruff check --fix --force-exclude
+        entry: uv run ruff check --fix --force-exclude
         language: system
-        files: ^(backend|e2e)/
         types: [python]
         require_serial: true
         stages: [pre-commit]
       - id: format-fix
         name: ruff format (changed files)
-        entry: uv run --project backend ruff format --force-exclude
+        entry: uv run ruff format --force-exclude
         language: system
-        files: ^(backend|e2e)/
         types: [python]
         require_serial: true
         stages: [pre-commit]
@@ -34,57 +32,57 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-commit]
-      - id: backend-sync
-        name: backend dependencies (locked)
-        entry: uv sync --locked --quiet --project backend
+      - id: sync
+        name: dependencies (locked)
+        entry: uv sync --locked --quiet
         language: system
         pass_filenames: false
         always_run: true
-      - id: backend-format
-        name: ruff format --check (backend)
-        entry: uv run --directory backend ruff format --check .
+      - id: format
+        name: ruff format --check (e2e too, with its own settings)
+        entry: uv run ruff format --check .
         language: system
         pass_filenames: false
-        files: ^backend/
-      - id: backend-lint
-        name: ruff check (backend)
-        entry: uv run --directory backend ruff check .
+        always_run: true
+      - id: lint
+        name: ruff check (e2e too, with its own settings)
+        entry: uv run ruff check .
         language: system
         pass_filenames: false
-        files: ^backend/
-      - id: backend-types
-        name: ty check (backend)
-        entry: uv run --directory backend ty check .
+        always_run: true
+      - id: types
+        name: ty check
+        entry: uv run ty check .
         language: system
         pass_filenames: false
-        files: ^backend/
-      - id: backend-import-contracts
+        always_run: true
+      - id: import-contracts
         name: lint-imports
-        entry: uv run --directory backend lint-imports
+        entry: uv run lint-imports
         language: system
         pass_filenames: false
-        files: ^backend/
-      - id: backend-dependencies
+        always_run: true
+      - id: dependencies
         name: deptry
-        entry: uv run --directory backend deptry .
+        entry: uv run deptry .
         language: system
         pass_filenames: false
-        files: ^backend/
-      - id: backend-dead-code
+        always_run: true
+      - id: dead-code
         name: vulture
-        entry: uv run --directory backend vulture
+        entry: uv run vulture
         language: system
         pass_filenames: false
-        files: ^backend/
-      - id: backend-tests
+        always_run: true
+      - id: tests
         name: unittest (the client, and every banned API and strict type rule on bad code)
-        entry: uv run --directory backend python -m unittest discover -s tests -t .
+        entry: uv run python -m unittest discover -s tests -t .
         language: system
         pass_filenames: false
-        files: ^backend/
-      - id: backend-audit
-        name: uv audit (backend, known vulnerabilities)
-        entry: uv audit --locked --project backend
+        always_run: true
+      - id: audit
+        name: uv audit (known vulnerabilities)
+        entry: uv audit --locked
         language: system
         pass_filenames: false
         always_run: true
@@ -93,31 +91,19 @@ repos:
         entry: uv sync --locked --quiet --project e2e
         language: system
         pass_filenames: false
-        files: ^e2e/
-      - id: e2e-format
-        name: ruff format --check (e2e)
-        entry: uv run --directory e2e ruff format --check .
-        language: system
-        pass_filenames: false
-        files: ^e2e/
-      - id: e2e-lint
-        name: ruff check (e2e)
-        entry: uv run --directory e2e ruff check .
-        language: system
-        pass_filenames: false
-        files: ^e2e/
+        files: ^(e2e/|spotify_web_player_api/|pyproject\.toml$)
       - id: e2e-types
         name: ty check (e2e)
         entry: uv run --directory e2e ty check .
         language: system
         pass_filenames: false
-        files: ^e2e/
+        files: ^(e2e/|spotify_web_player_api/|pyproject\.toml$)
       - id: flow-cleanup-tests
         name: unittest (offline flow cleanup)
         entry: uv run --directory e2e python -m unittest test_run_flows
         language: system
         pass_filenames: false
-        files: ^(backend|e2e)/
+        files: ^(e2e/|spotify_web_player_api/|pyproject\.toml$)
       - id: docs-unicode-punctuation
         name: no Unicode dash or ellipsis in any Markdown file
         entry: '—|–|…'

@@ -27,7 +27,7 @@ jobs:
         with:
           version: "0.13.7"
           cache-dependency-glob: |
-            backend/uv.lock
+            uv.lock
             e2e/uv.lock
       - name: Run every hook of the pre-push stage on every file
         run: uvx prek run --stage pre-push --all-files

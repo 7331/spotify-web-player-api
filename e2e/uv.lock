@@ -272,7 +272,7 @@ wheels = [
 [[package]]
 name = "spotify-web-player-api"
 version = "0.1.0"
-source = { editable = "../backend" }
+source = { editable = "../" }
 dependencies = [
     { name = "httpx", extra = ["http2"] },
     { name = "pydantic" },
@@ -322,7 +322,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "spotify-web-player-api", extras = ["cli"], editable = "../backend" }]
+requires-dist = [{ name = "spotify-web-player-api", extras = ["cli"], editable = "../" }]
 
 [package.metadata.requires-dev]
 dev = [
