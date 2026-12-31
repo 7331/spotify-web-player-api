@@ -2,7 +2,8 @@
 
 End-to-end flows against the live Spotify web player API, run by hand when a change needs them. They need network
 access and cost about 400 requests, most of them the player's script chunks. The public flows need no login. The
-signed-in flows run only with `--session-cookie-file`. `BACKEND-API.md` (Checks) says when a run is due.
+signed-in flows run only with `--session-cookie-file`. [ARCHITECTURE.md](../ARCHITECTURE.md#checks) says
+when a run is due.
 
 - Every flow is a function in `run_flows.py`, and one flow is one journey through the services, start to finish.
   No flow per method or operation.

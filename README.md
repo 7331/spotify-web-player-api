@@ -5,7 +5,10 @@ public playlists and track credits need no login, developer app or API key. One 
 playlist editing and remote control of your Spotify devices.
 
 Derived from [Aran404/SpotAPI](https://github.com/Aran404/SpotAPI) at commit `a227b2d`. Licensed GPL-3.0-only, like its
-source. `BACKEND-API.md` describes how the code is put together.
+source.
+
+- [docs/responses.md](docs/responses.md): an example of what every method returns.
+- [ARCHITECTURE.md](ARCHITECTURE.md): how the code is put together, with diagrams.
 
 ## Use it in an app
 
@@ -13,11 +16,15 @@ source. `BACKEND-API.md` describes how the code is put together.
 dependencies = ["spotify-web-player-api"]
 
 [tool.uv.sources]
-spotify-web-player-api = { git = "https://github.com/7331/spotify-web-player-api", subdirectory = "backend" }
+spotify-web-player-api = { git = "https://github.com/7331/spotify-web-player-api" }
 ```
+
+The package used to sit in a `backend/` folder. If your app still has `subdirectory = "backend"` in that line, delete
+it when you update to a newer commit. The import names are the same.
 
 ```python
 import asyncio
+from pathlib import Path
 
 from pydantic import SecretStr
 from spotify_web_player_api.catalogue.service import CatalogueService
@@ -45,7 +52,13 @@ async def play_in_new_playlist(track_uri: str, session_cookie: SecretStr) -> Non
 
 
 track_uri = asyncio.run(find_track_uri())
+
+# This part needs your session cookie. It adds a playlist to your account and starts it on one of your devices.
+session_cookie = SecretStr(Path("~/.spotify-cookie").expanduser().read_text().strip())
+asyncio.run(play_in_new_playlist(track_uri, session_cookie=session_cookie))
 ```
+
+Leave out the last part to only search. What the session cookie is comes after the first table.
 
 Open one client per process and give it to the services you need. `open_httpx_client` takes `language` (`"en"` by
 default) and `timeout_seconds` (30 by default). Every method that reads a `reference` takes a share link, a `spotify:`
@@ -133,7 +146,6 @@ The library needs only httpx, pydantic and websockets. The command line is the `
 (`spotify-web-player-api[cli]`), which adds typer and uvloop; this repository's own environment installs it.
 
 ```sh
-cd backend
 uv run spotify-web-player-api search "daft punk" --limit 3
 uv run spotify-web-player-api track https://open.spotify.com/track/0DiWol3AO6WpXZgp0goxAV
 uv run spotify-web-player-api --session-cookie-file ~/.spotify-cookie my-playlists
