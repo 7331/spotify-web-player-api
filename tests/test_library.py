@@ -3,11 +3,19 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import create_autospec
 
 import httpx
+from pydantic import ValidationError
+from pydantic_core import from_json
 
 from spotify_web_player_api.client import SpotifyClient
 from spotify_web_player_api.library.models import LikedTrackEntry
 from spotify_web_player_api.library.service import LibraryService
 from spotify_web_player_api.models import UserReference
+from tests.offline import OfflineTestCase
+
+IDENTIFIER = "0" * 22
+TRACK_URI = f"spotify:track:{IDENTIFIER}"
+PLAYLIST_URI = f"spotify:playlist:{IDENTIFIER}"
+PROFILE = {"data": {"me": {"profile": {"uri": "spotify:user:a%20b", "username": "a b", "name": "Owner"}}}}
 
 
 class LibraryTest(IsolatedAsyncioTestCase):
@@ -70,3 +78,80 @@ class LibraryTest(IsolatedAsyncioTestCase):
                     await self.library.fetch_liked_tracks()
             else:
                 self.assertEqual(await self.library.fetch_liked_tracks(), [entry])
+
+
+class LibraryRequestsTest(OfflineTestCase):
+    @override
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.library = LibraryService(spotify_client=self.client)
+
+    def build_playlists(self, *entries: object) -> object:
+        items = [{"addedAt": {"isoString": "2026-01-02T03:04:05Z"}, "item": {"data": entry}} for entry in entries]
+        return {"data": {"me": {"libraryV3": {"items": items, "totalCount": len(items)}}}}
+
+    async def test_the_profile_is_the_signed_in_account(self) -> None:
+        self.queue_replies(PROFILE, operation="profileAttributes")
+        profile = await self.library.fetch_profile()
+        self.assertEqual((profile.uri, profile.username, profile.name), ("spotify:user:a%20b", "a b", "Owner"))
+
+    async def test_playlists_leave_out_other_entries_but_not_unreadable_playlists(self) -> None:
+        playlist = {
+            "__typename": "Playlist",
+            "uri": PLAYLIST_URI,
+            "name": "Road trip",
+            "description": "",
+            "ownerV2": {"data": {"uri": "spotify:user:owner", "username": "owner"}},
+            "currentUserCapabilities": {"canEditItems": True},
+        }
+        self.queue_replies(self.build_playlists(playlist, {"__typename": "NotFound"}), operation="libraryV3")
+        [found] = await self.library.fetch_playlists()
+        self.assertEqual((found.uri, found.can_edit_items), (PLAYLIST_URI, True))
+        self.queue_replies(self.build_playlists({"__typename": "Playlist"}), operation="libraryV3")
+        with self.assertRaisesRegex(ValueError, "LibraryPlaylist"):
+            await self.library.fetch_playlists()
+
+    async def test_deleting_a_playlist_takes_it_out_of_the_account_that_is_signed_in(self) -> None:
+        self.queue_replies(PROFILE, {"revision": "1"}, operation="profileAttributes")
+        await self.library.delete_playlist(PLAYLIST_URI)
+        change = self.list_requests()[-1]
+        self.assertEqual(change.method, "POST")
+        self.assertEqual(change.url.raw_path, b"/playlist/v2/user/a%20b/rootlist/changes")
+        self.assertEqual(
+            from_json(change.content)["deltas"][0]["ops"],
+            [{"kind": "REM", "rem": {"items": [{"uri": PLAYLIST_URI}], "itemsAsKey": True}}],
+        )
+
+    async def test_a_playlist_change_without_a_revision_raises(self) -> None:
+        self.queue_replies(PROFILE, {}, operation="profileAttributes")
+        with self.assertRaises(ValidationError):
+            await self.library.delete_playlist(PLAYLIST_URI)
+
+    async def test_tracks_are_appended_to_a_playlist(self) -> None:
+        self.queue_replies(
+            {"data": {"addItemsToPlaylist": {"__typename": "AddItemsToPlaylistPayload"}}}, operation="addToPlaylist"
+        )
+        await self.library.add_playlist_tracks(PLAYLIST_URI, track_references=[IDENTIFIER])
+        variables = self.read_variables()
+        self.assertEqual((variables["playlistUri"], variables["playlistItemUris"]), (PLAYLIST_URI, [TRACK_URI]))
+        self.assertEqual(variables["newPosition"], {"moveType": "BOTTOM_OF_PLAYLIST", "fromUid": None})
+
+    async def test_a_track_is_liked_or_not(self) -> None:
+        for saved in (True, False):
+            with self.subTest(saved=saved):
+                self.queue_replies({"data": {"lookup": [{"data": {"saved": saved}}]}}, operation="areEntitiesInLibrary")
+                self.assertIs(await self.library.has_liked_track(IDENTIFIER), saved)
+                self.assertEqual(self.read_variables(), {"uris": [TRACK_URI]})
+
+    async def test_likes_are_added_and_removed_only_with_a_confirmation(self) -> None:
+        for change, operation, field, typename in (
+            (self.library.add_liked_tracks, "addToLibrary", "addLibraryItems", "AddLibraryItemsResponse"),
+            (self.library.remove_liked_tracks, "removeFromLibrary", "removeLibraryItems", "RemoveLibraryItemsResponse"),
+        ):
+            with self.subTest(operation=operation):
+                self.queue_replies({"data": {field: {"__typename": typename}}}, operation=operation)
+                await change([IDENTIFIER])
+                self.assertEqual(self.read_variables()["libraryItemUris"], [TRACK_URI])
+                self.queue_replies({"data": {field: {"__typename": "Error"}}}, operation=operation)
+                with self.assertRaises(ValidationError):
+                    await change([IDENTIFIER])
