@@ -14,7 +14,7 @@ updates:
 
   - package-ecosystem: uv
     directories:
-      - /backend
+      - /
       - /e2e
     schedule:
       interval: monthly

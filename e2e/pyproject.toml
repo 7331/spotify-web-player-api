@@ -18,7 +18,7 @@ package = false
 exclude-newer = "7 days"
 
 [tool.uv.sources]
-spotify-web-player-api = { path = "../backend", editable = true }
+spotify-web-player-api = { path = "..", editable = true }
 
 [tool.ruff]
 line-length = 120
